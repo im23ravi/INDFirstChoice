@@ -26,7 +26,7 @@ import {
 } from './src/db/schema.ts';
 import { ensureSeeded } from './src/db/seed.ts';
 import { makeDeliveryFree } from './src/db/free-delivery.ts';
-import { removeSampleOrders } from './src/db/sample-cleanup.ts';
+import { removeSampleOrders, removeSampleTicket } from './src/db/sample-cleanup.ts';
 import { applyCategoryPhotos } from './src/db/category-photos.ts';
 import { importMachinewalahCatalog, removeOldProducts } from './src/db/machinewalah-import.ts';
 import {
@@ -3765,6 +3765,7 @@ async function startServer() {
     await makeDeliveryFree();
     await applyCategoryPhotos();
     await removeSampleOrders();
+    await removeSampleTicket();
   } catch (err) {
     console.error('Catalog setup failed:', err);
   }

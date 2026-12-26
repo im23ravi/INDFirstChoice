@@ -9,7 +9,6 @@ import {
   products,
   reviews,
   siteSettings,
-  supportTickets,
 } from './schema.ts';
 
 const IMG = {
@@ -994,21 +993,6 @@ async function runSeed(): Promise<void> {
       ctaTarget: 'bulk-orders',
       imageUrl: IMG.hero,
       sortOrder: 4,
-    },
-  ]);
-
-  await db.insert(supportTickets).values([
-    {
-      ticketNumber: 'TKT-2026-901',
-      name: 'Arvind Deshmukh (Sample)',
-      email: 'procurement@sample-infra.example',
-      phone: '+91 98000 00101',
-      orderNumber: '',
-      subject: 'Requesting forklift unloading confirmation before delivery',
-      message: 'Sample ticket: Please ask Delhivery Heavy Surface driver to call site supervisor 1 hour prior to arrival.',
-      priority: 'normal',
-      status: 'in_progress',
-      adminReply: 'Noted. Regional dispatch desk has updated delivery instructions on AWB DLV-IND-88492011.',
     },
   ]);
 
