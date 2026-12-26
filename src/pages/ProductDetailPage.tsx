@@ -41,6 +41,11 @@ interface ProductDetailPageProps {
   onRefreshBootstrap: () => void;
 }
 
+/** The first variant that can be bought, or simply the first when all are sold out. */
+function firstVariantId(product: Product): string {
+  return (product.variants.find((v) => v.stock > 0) || product.variants[0])?.id || '';
+}
+
 export function ProductDetailPage({
   product,
   brand,
@@ -63,7 +68,7 @@ export function ProductDetailPage({
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [showVideoTab, setShowVideoTab] = useState(false);
-  const [selectedVariantId, setSelectedVariantId] = useState(product.variants[0]?.id || '');
+  const [selectedVariantId, setSelectedVariantId] = useState(firstVariantId(product));
   const [qty, setQty] = useState(1);
   const [activeTab, setActiveTab] = useState<'description' | 'specs' | 'box' | 'downloads' | 'reviews'>('description');
 
@@ -83,7 +88,7 @@ export function ProductDetailPage({
 
   useEffect(() => {
     setSelectedImageIdx(0);
-    setSelectedVariantId(product.variants[0]?.id || '');
+    setSelectedVariantId(firstVariantId(product));
     setQty(1);
     setShowVideoTab(false);
   }, [product]);
@@ -153,7 +158,7 @@ export function ProductDetailPage({
   const finalMrp = Math.max(finalPrice, activeVariant?.mrpInr ?? product.mrpInr + (activeVariant?.priceDeltaInr ?? 0));
   const discount = calcDiscountPercent(finalMrp, finalPrice);
   const { base, gst } = calcBaseAndGst(finalPrice, product.gstRate);
-  const activeStock = activeVariant ? activeVariant.stock : product.stockAvailable;
+  const activeStock = activeVariant ? Math.min(activeVariant.stock, product.stockAvailable) : product.stockAvailable;
 
   const productReviews = reviews.filter((r) => r.productId === product.id);
   const relatedProducts = allProducts
@@ -406,7 +411,10 @@ export function ProductDetailPage({
                   <button
                     key={v.id}
                     type="button"
-                    onClick={() => setSelectedVariantId(v.id)}
+                    onClick={() => {
+                      setSelectedVariantId(v.id);
+                      setQty(1);
+                    }}
                     className={`rounded-lg border px-3 py-1.5 text-xs font-bold cursor-pointer ${
                       selectedVariantId === v.id
                         ? 'border-[#101419] bg-[#101419] text-[#FFC107]'
@@ -414,6 +422,7 @@ export function ProductDetailPage({
                     }`}
                   >
                     {v.label}
+                    {v.stock <= 0 && <span className="ml-1 font-semibold">(Out of stock)</span>}
                   </button>
                 ))}
               </div>

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { counters, coupons, orders, products, type OrderItemRecord } from '../db/schema.ts';
+import { counters, coupons, orders, products, type OrderItemRecord, type ProductVariant } from '../db/schema.ts';
 
 export type Order = typeof orders.$inferSelect;
 export type Coupon = typeof coupons.$inferSelect;
@@ -90,47 +90,108 @@ export async function redeemCoupon(tx: Tx, code: string): Promise<void> {
 
 // ---------- Stock ----------
 
-type StockItem = Pick<OrderItemRecord, 'productId' | 'qty' | 'name'>;
+type StockItem = Pick<OrderItemRecord, 'productId' | 'variantId' | 'qty' | 'name' | 'variantLabel'>;
+type StockProduct = Pick<typeof products.$inferSelect, 'stockAvailable' | 'variants'>;
 
-function qtyByProduct(items: StockItem[]): Array<{ productId: number; qty: number; name: string }> {
-  const map = new Map<number, { productId: number; qty: number; name: string }>();
+/** The variant a buyer picked, or the first one when none was named. Undefined for a product without variants. */
+export function pickVariant(
+  prod: { name: string; variants: ProductVariant[] },
+  variantId: string,
+): ProductVariant | undefined {
+  if (prod.variants.length === 0) return undefined;
+  const variant = variantId ? prod.variants.find((v) => v.id === variantId) : prod.variants[0];
+  if (!variant) {
+    throw new UserFacingError(`The selected option of ${prod.name} is no longer sold. Remove it from the cart and choose again.`);
+  }
+  return variant;
+}
+
+export function assertInStock(prod: StockProduct, variant: ProductVariant | undefined, item: StockItem): void {
+  const available = Math.max(0, variant ? Math.min(variant.stock, prod.stockAvailable) : prod.stockAvailable);
+  if (available >= item.qty) return;
+  const label = variant ? `${item.name} (${variant.label})` : item.name;
+  throw new UserFacingError(
+    available === 0 ? `${label} is out of stock.` : `Only ${available} left in stock for ${label}.`,
+  );
+}
+
+function itemsByProduct(items: StockItem[]): Array<[number, StockItem[]]> {
+  const map = new Map<number, StockItem[]>();
   for (const i of items) {
-    if (!i.productId) continue;
-    const row = map.get(i.productId);
-    if (row) row.qty += i.qty;
-    else map.set(i.productId, { productId: i.productId, qty: i.qty, name: i.name });
+    if (i.productId) map.set(i.productId, [...(map.get(i.productId) ?? []), i]);
   }
   // A fixed order keeps two simultaneous orders from deadlocking.
-  return [...map.values()].sort((a, b) => a.productId - b.productId);
+  return [...map.entries()].sort(([a], [b]) => a - b);
 }
 
 /** Moves stock from available to reserved, or fails if someone else just bought it. */
 export async function reserveStock(tx: Tx, items: StockItem[]): Promise<void> {
-  for (const { productId, qty, name } of qtyByProduct(items)) {
-    const ok = await tx
-      .update(products)
-      .set({
-        stockAvailable: sql`${products.stockAvailable} - ${qty}`,
-        stockReserved: sql`${products.stockReserved} + ${qty}`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(products.id, productId), gte(products.stockAvailable, qty)))
-      .returning({ id: products.id });
-    if (ok.length === 0) throw new UserFacingError(`Insufficient stock for ${name}.`);
-  }
-}
-
-async function settleReservation(tx: Tx, items: StockItem[], backToShelf: boolean): Promise<void> {
-  for (const { productId, qty } of qtyByProduct(items)) {
+  for (const [productId, lines] of itemsByProduct(items)) {
+    const [prod] = await tx.select().from(products).where(eq(products.id, productId)).for('update').limit(1);
+    if (!prod) throw new UserFacingError(`${lines[0].name} is no longer available.`);
+    let { stockAvailable, variants } = prod;
+    for (const item of lines) {
+      const variant = item.variantId ? variants.find((v) => v.id === item.variantId) : undefined;
+      assertInStock({ stockAvailable, variants }, variant, item);
+      stockAvailable -= item.qty;
+      variants = variants.map((v) => (v === variant ? { ...v, stock: v.stock - item.qty } : v));
+    }
     await tx
       .update(products)
       .set({
-        ...(backToShelf ? { stockAvailable: sql`${products.stockAvailable} + ${qty}` } : {}),
-        stockReserved: sql`greatest(0, ${products.stockReserved} - ${qty})`,
+        stockAvailable,
+        variants,
+        stockReserved: prod.stockReserved + (prod.stockAvailable - stockAvailable),
         updatedAt: new Date(),
       })
       .where(eq(products.id, productId));
   }
+}
+
+/** Takes an order's items out of reserved stock and/or puts them back on the shelf or in the damaged count. */
+async function releaseStock(
+  tx: Tx,
+  items: StockItem[],
+  { fromReserved, to }: { fromReserved: boolean; to: 'shelf' | 'damaged' | null },
+): Promise<void> {
+  for (const [productId, lines] of itemsByProduct(items)) {
+    const [prod] = await tx.select().from(products).where(eq(products.id, productId)).for('update').limit(1);
+    if (!prod) continue; // deleted from the catalog since
+    const qty = lines.reduce((sum, i) => sum + i.qty, 0);
+    const backTo = (id: string) => lines.filter((i) => i.variantId === id).reduce((sum, i) => sum + i.qty, 0);
+    await tx
+      .update(products)
+      .set({
+        ...(to === 'shelf'
+          ? {
+              stockAvailable: prod.stockAvailable + qty,
+              variants: prod.variants.map((v) => ({ ...v, stock: v.stock + backTo(v.id) })),
+            }
+          : {}),
+        ...(to === 'damaged' ? { stockDamaged: prod.stockDamaged + qty } : {}),
+        ...(fromReserved ? { stockReserved: Math.max(0, prod.stockReserved - qty) } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(products.id, productId));
+  }
+}
+
+/** Books goods that came back from a customer, once per order. */
+export async function receiveReturnedGoods(tx: Tx, ord: Order, condition: 'good' | 'damaged'): Promise<Order> {
+  if (ord.orderStatus !== 'returned') throw new UserFacingError('Mark the order as returned first.', 409);
+  if (!['shipped', 'reserved'].includes(ord.stockState)) {
+    throw new UserFacingError('Stock for this return is already settled.', 409);
+  }
+  await releaseStock(tx, ord.items, {
+    fromReserved: ord.stockState === 'reserved',
+    to: condition === 'good' ? 'shelf' : 'damaged',
+  });
+  const [updated] = await tx
+    .update(orders)
+    .set({ stockState: condition === 'good' ? 'restocked' : 'damaged', updatedAt: new Date() })
+    .where(eq(orders.id, ord.id))
+    .returning();
+  return updated;
 }
 
 // ---------- Order state changes ----------
@@ -144,7 +205,7 @@ export function amountReceived(ord: Order): number {
 
 /** Cancels an order: returns its stock and coupon use, and queues a refund if money was received. */
 export async function cancelOrder(tx: Tx, ord: Order, title: string, reason: string): Promise<Order> {
-  if (ord.stockState === 'reserved') await settleReservation(tx, ord.items, true);
+  if (ord.stockState === 'reserved') await releaseStock(tx, ord.items, { fromReserved: true, to: 'shelf' });
   const received = amountReceived(ord);
   const neverPaid = ['pending', 'cod_advance_pending', 'failed'].includes(ord.paymentStatus);
   if (ord.couponCode && neverPaid) {
@@ -174,7 +235,7 @@ export async function shipmentPatch(tx: Tx, ord: Order): Promise<Partial<typeof 
   if (['pending', 'cod_advance_pending', 'failed'].includes(ord.paymentStatus) && ['razorpay', 'cod'].includes(ord.paymentMethod)) {
     throw new UserFacingError('Payment is not received for this order yet. Mark it paid before dispatch.', 409);
   }
-  if (ord.stockState === 'reserved') await settleReservation(tx, ord.items, false);
+  if (ord.stockState === 'reserved') await releaseStock(tx, ord.items, { fromReserved: true, to: null });
   return {
     ...(ord.stockState === 'reserved' ? { stockState: 'shipped' } : {}),
     ...(await invoicePatch(tx, ord)),

@@ -26,6 +26,7 @@ import {
 } from './src/db/schema.ts';
 import { ensureSeeded } from './src/db/seed.ts';
 import { makeDeliveryFree } from './src/db/free-delivery.ts';
+import { removeSampleOrders } from './src/db/sample-cleanup.ts';
 import { applyCategoryPhotos } from './src/db/category-photos.ts';
 import { importMachinewalahCatalog, removeOldProducts } from './src/db/machinewalah-import.ts';
 import {
@@ -52,6 +53,7 @@ import {
 } from './src/lib/razorpay.ts';
 import {
   amountReceived,
+  assertInStock,
   cancelOrder,
   couponDiscount,
   couponProblem,
@@ -62,6 +64,8 @@ import {
   lockOrder,
   newReference,
   nextSerial,
+  pickVariant,
+  receiveReturnedGoods,
   recordPayment,
   redeemCoupon,
   reserveStock,
@@ -78,6 +82,8 @@ import {
   sendEmail,
 } from './src/lib/notify.ts';
 import { isTestMode } from './src/lib/runtime.ts';
+import { validateGstin } from './src/utils/format.ts';
+import type { ProductVariant } from './src/types.ts';
 import { canonicalState, computeOrderGst } from './src/utils/gst.ts';
 import { normalizeIndianPhone, sendOtpSms, smsConfigured } from './src/lib/sms.ts';
 import { encodeOrderMetaNotes } from './src/utils/challan.ts';
@@ -210,13 +216,21 @@ async function getBusinessConfig() {
   }) as Record<string, unknown>;
 }
 
+const gstinField = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .refine(validateGstin, 'Enter a valid 15-character GSTIN or leave it blank.')
+  .optional()
+  .default('');
+
 const addressSchema = z.object({
   id: z.string().optional().transform((v) => v || crypto.randomUUID()),
   label: z.string().min(1).max(40).default('Primary'),
   fullName: z.string().min(2).max(120),
   phone: z.string().min(7).max(24),
   companyName: z.string().max(160).optional().default(''),
-  gstin: z.string().max(20).optional().default(''),
+  gstin: gstinField,
   line1: z.string().min(3).max(250),
   line2: z.string().max(250).optional().default(''),
   city: z.string().min(2).max(80),
@@ -233,7 +247,7 @@ const orderCreateSchema = z.object({
   customerName: z.string().min(2).max(120),
   customerPhone: z.string().min(7).max(24),
   companyName: z.string().max(160).optional().default(''),
-  gstin: z.string().max(20).optional().default(''),
+  gstin: gstinField,
   billingAddress: addressSchema,
   shippingAddress: addressSchema,
   items: z
@@ -357,7 +371,11 @@ async function startServer() {
           .select({ slug: categories.slug, subcategories: categories.subcategories })
           .from(categories)
           .where(eq(categories.isActive, true)),
-        db.select({ slug: brands.slug }).from(brands).where(eq(brands.isActive, true)),
+        db
+          .selectDistinct({ slug: brands.slug })
+          .from(brands)
+          .innerJoin(products, eq(products.brandId, brands.id))
+          .where(and(eq(brands.isActive, true), eq(products.isActive, true))),
         db
           .select({ slug: products.slug, name: products.name, images: products.images, updatedAt: products.updatedAt })
           .from(products)
@@ -469,7 +487,8 @@ async function startServer() {
 
       res.json({
         categories: allCategories,
-        brands: allBrands,
+        // A brand shows up in the store once it has a product on sale.
+        brands: allBrands.filter((b) => allProducts.some((p) => p.brandId === b.id)),
         // Cost price and internal stock figures stay on the server.
         products: allProducts.map(
           ({ purchasePriceInr: _p, stockReserved: _r, stockIncoming: _i, stockDamaged: _d, ...pub }) => pub,
@@ -590,6 +609,7 @@ async function startServer() {
 
       const dbItems: Array<{
         productId: number;
+        variantId: string;
         sku: string;
         modelNumber: string;
         name: string;
@@ -605,6 +625,7 @@ async function startServer() {
       let grossTotalInr = 0;
       let totalWeightKg = 0;
 
+      const catalog = new Map<number, typeof products.$inferSelect>();
       for (const reqItem of data.items) {
         const prodRows = await db.select().from(products).where(eq(products.id, reqItem.productId)).limit(1);
         if (prodRows.length === 0 || !prodRows[0].isActive) {
@@ -612,16 +633,14 @@ async function startServer() {
           return;
         }
         const prod = prodRows[0];
-        if (prod.stockAvailable < reqItem.qty) {
-          res.status(400).json({ error: `Insufficient stock for ${prod.name} (Available: ${prod.stockAvailable}).` });
-          return;
-        }
-        const variant = prod.variants.find((v) => v.id === reqItem.variantId);
+        catalog.set(prod.id, prod);
+        const variant = pickVariant(prod, reqItem.variantId);
         const unitInclusivePrice = Math.max(1, prod.sellingPriceInr + (variant?.priceDeltaInr ?? 0));
         grossTotalInr += unitInclusivePrice * reqItem.qty;
         totalWeightKg += (prod.weightKg || 10) * reqItem.qty;
         dbItems.push({
           productId: prod.id,
+          variantId: variant?.id || '',
           sku: variant ? `${prod.sku}-${variant.skuSuffix}` : prod.sku,
           modelNumber: prod.modelNumber,
           name: prod.name,
@@ -633,6 +652,11 @@ async function startServer() {
           imageUrl: prod.images[0] || '',
           weightKg: prod.weightKg || 10,
         });
+      }
+
+      for (const item of dbItems) {
+        const prod = catalog.get(item.productId)!;
+        assertInStock(prod, prod.variants.find((v) => v.id === item.variantId), item);
       }
 
       // Coupon calculation
@@ -843,7 +867,7 @@ async function startServer() {
         companyName: z.string().min(2).max(160),
         phone: z.string().min(7).max(24),
         email: z.string().email(),
-        gstin: z.string().max(20).optional().default(''),
+        gstin: gstinField,
         deliveryLocation: z.string().min(2).max(160),
         productRequirements: z.string().min(4).max(2000),
         requestedQuantity: z.number().int().min(1).max(10000),
@@ -1224,7 +1248,7 @@ async function startServer() {
         email: z.string().trim().max(180).optional(),
         phone: z.string().trim().max(24).default(''),
         companyName: z.string().trim().max(160).default(''),
-        gstin: z.string().trim().max(20).default(''),
+        gstin: gstinField,
         addresses: z.array(addressSchema).max(10).optional(),
       });
       const parsed = schema.safeParse(req.body);
@@ -1571,7 +1595,7 @@ async function startServer() {
           purchasePriceInr: Number(b.purchasePriceInr || 0),
           gstRate: Number(b.gstRate ?? 18),
           hsnCode: String(b.hsnCode || '8467'),
-          stockAvailable: Number(b.stockAvailable ?? 10),
+          stockAvailable: b.variants?.length ? variantTotal(b.variants) : Number(b.stockAvailable ?? 10),
           lowStockThreshold: Number(b.lowStockThreshold ?? 5),
           warehouseLocation: String(b.warehouseLocation || 'Bhiwandi Hub, MH'),
           capacitySpec: String(b.capacitySpec || ''),
@@ -1579,7 +1603,7 @@ async function startServer() {
           weightKg: Number(b.weightKg ?? 10),
           dimensions: String(b.dimensions || ''),
           warrantyInfo: String(b.warrantyInfo || b.warrantySummary || '12 Months Manufacturer Warranty against manufacturing defects.'),
-          variants: Array.isArray(b.variants) ? b.variants : [],
+          variants: Array.isArray(b.variants) ? cleanVariants(b.variants) : [],
           specs: Array.isArray(b.specs) ? b.specs : [],
           features: Array.isArray(b.features) ? b.features : [],
           includedComponents: Array.isArray(b.includedComponents) ? b.includedComponents : [],
@@ -1599,6 +1623,11 @@ async function startServer() {
       res.status(400).json({ error: 'Unable to create product. Check unique SKU and required fields.' });
     }
   });
+
+  /** Total stock of a product that is sold in variants, which is always the sum of their stock. */
+  const cleanVariants = (raw: ProductVariant[]) =>
+    raw.map((v) => ({ ...v, stock: Math.max(0, Math.round(Number(v.stock)) || 0) }));
+  const variantTotal = (raw: ProductVariant[]) => cleanVariants(raw).reduce((sum, v) => sum + v.stock, 0);
 
   app.put('/api/admin/products/:id', requireAdmin, async (req: AuthRequest, res) => {
     try {
@@ -1630,7 +1659,11 @@ async function startServer() {
           ...(b.purchasePriceInr !== undefined ? { purchasePriceInr: Number(b.purchasePriceInr) } : {}),
           ...(b.gstRate !== undefined ? { gstRate: Number(b.gstRate) } : {}),
           ...(b.hsnCode !== undefined ? { hsnCode: String(b.hsnCode) } : {}),
-          ...(b.stockAvailable !== undefined ? { stockAvailable: Number(b.stockAvailable) } : {}),
+          ...(b.variants?.length
+            ? { stockAvailable: variantTotal(b.variants) }
+            : b.stockAvailable !== undefined
+              ? { stockAvailable: Number(b.stockAvailable) }
+              : {}),
           ...(b.stockIncoming !== undefined ? { stockIncoming: Number(b.stockIncoming) } : {}),
           ...(b.stockDamaged !== undefined ? { stockDamaged: Number(b.stockDamaged) } : {}),
           ...(b.lowStockThreshold !== undefined ? { lowStockThreshold: Number(b.lowStockThreshold) } : {}),
@@ -1640,7 +1673,7 @@ async function startServer() {
           ...(b.weightKg !== undefined ? { weightKg: Number(b.weightKg) } : {}),
           ...(b.dimensions !== undefined ? { dimensions: String(b.dimensions) } : {}),
           ...(b.warrantyInfo !== undefined ? { warrantyInfo: String(b.warrantyInfo) } : b.warrantySummary !== undefined ? { warrantyInfo: String(b.warrantySummary) } : {}),
-          ...(Array.isArray(b.variants) ? { variants: b.variants } : {}),
+          ...(Array.isArray(b.variants) ? { variants: cleanVariants(b.variants) } : {}),
           ...(Array.isArray(b.specs) ? { specs: b.specs } : {}),
           ...(Array.isArray(b.features) ? { features: b.features } : {}),
           ...(Array.isArray(b.includedComponents) ? { includedComponents: b.includedComponents } : {}),
@@ -1848,7 +1881,12 @@ async function startServer() {
           if (purchaseNum !== null && purchaseNum >= 0) patch.purchasePriceInr = purchaseNum;
           if (gstNum !== null && gstNum >= 0 && gstNum <= 28) patch.gstRate = gstNum;
           if (rec['hsncode']) patch.hsnCode = rec['hsncode'];
-          if (stockNum !== null && stockNum >= 0) patch.stockAvailable = stockNum;
+          if (stockNum !== null && stockNum >= 0 && stockNum !== existing.stockAvailable) {
+            if (existing.variants.length === 0) patch.stockAvailable = stockNum;
+            else if (errors.length < 10) {
+              errors.push(`Row ${idx + 2}: stock not changed, ${sku} has variants. Set it per variant in Inventory.`);
+            }
+          }
           if (rec['capacity']) patch.capacitySpec = rec['capacity'];
           if (rec['motorpower']) patch.motorPowerSpec = rec['motorpower'];
 
@@ -1912,6 +1950,16 @@ async function startServer() {
           }),
         )
         .parse(req.body?.updates ?? []);
+
+      const withVariants = new Set(
+        (await db.select({ id: products.id, variants: products.variants }).from(products))
+          .filter((p) => p.variants.length > 0)
+          .map((p) => p.id),
+      );
+      if (updates.some((u) => u.stockAvailable !== undefined && withVariants.has(u.id))) {
+        res.status(400).json({ error: 'Set stock per variant in Inventory for products that have variants.' });
+        return;
+      }
 
       for (const u of updates) {
         await db
@@ -2140,6 +2188,7 @@ async function startServer() {
 
     const dbItems: Array<{
       productId: number;
+      variantId: string;
       sku: string;
       modelNumber: string;
       name: string;
@@ -2162,10 +2211,8 @@ async function startServer() {
       if (!prod) {
         throw new Error(`Product ID ${reqItem.productId} not found.`);
       }
-      if (prod.stockAvailable < reqItem.qty) {
-        throw new Error(`Insufficient stock for "${prod.name}" (available: ${prod.stockAvailable}).`);
-      }
-      const variant = prod.variants.find((v) => v.id === reqItem.variantId) || prod.variants[0];
+      const variant = pickVariant(prod, reqItem.variantId);
+      assertInStock(prod, variant, { ...reqItem, name: prod.name, variantLabel: variant?.label || 'Standard' });
       const catalogueUnitPrice = Math.max(1, prod.sellingPriceInr + (variant?.priceDeltaInr || 0));
       const hasCustom = typeof reqItem.customUnitPriceInr === 'number' && Number.isFinite(reqItem.customUnitPriceInr) && reqItem.customUnitPriceInr > 0;
       const unitPriceInr = hasCustom ? Math.round(reqItem.customUnitPriceInr!) : catalogueUnitPrice;
@@ -2179,6 +2226,7 @@ async function startServer() {
 
       dbItems.push({
         productId: prod.id,
+        variantId: variant?.id || '',
         sku: variant?.skuSuffix ? `${prod.sku}-${variant.skuSuffix}` : prod.sku,
         modelNumber: prod.modelNumber,
         name: prod.name,
@@ -2272,7 +2320,7 @@ async function startServer() {
         guestEmail: z.string().trim().max(120).optional().default(''),
         purchaseType: z.enum(['b2c', 'b2b']).optional().default('b2c'),
         companyName: z.string().trim().max(140).optional().default(''),
-        gstin: z.string().trim().max(20).optional().default(''),
+        gstin: gstinField,
         addressLine1: z.string().trim().min(3).max(240),
         addressLine2: z.string().trim().max(200).optional().default(''),
         city: z.string().trim().min(2).max(100),
@@ -2419,13 +2467,14 @@ async function startServer() {
           awbNumber: z.string().trim().max(60).optional(),
           lrnNumber: z.string().trim().max(60).optional(),
           trackingNote: z.string().trim().max(300).optional(),
+          returnedGoods: z.enum(['good', 'damaged']).optional(),
         })
         .safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: 'Invalid order update.' });
         return;
       }
-      const { orderStatus, paymentStatus, courierPartner, awbNumber, lrnNumber, trackingNote } = parsed.data;
+      const { orderStatus, paymentStatus, courierPartner, awbNumber, lrnNumber, trackingNote, returnedGoods } = parsed.data;
       const id = Number(req.params['id']);
 
       const { before, after } = await db.transaction(async (tx) => {
@@ -2491,6 +2540,8 @@ async function startServer() {
             .returning();
         }
 
+        if (returnedGoods) ord = await receiveReturnedGoods(tx, ord, returnedGoods);
+
         if (courierPartner || awbNumber !== undefined || lrnNumber !== undefined) {
           [ord] = await tx
             .update(orders)
@@ -2513,7 +2564,7 @@ async function startServer() {
         'UPDATE_ORDER',
         'order',
         after.orderNumber,
-        `Status: ${after.orderStatus} | Payment: ${after.paymentStatus}`,
+        `Status: ${after.orderStatus} | Payment: ${after.paymentStatus}${returnedGoods ? ` | Returned goods: ${returnedGoods}` : ''}`,
       );
       res.json({ order: after });
     } catch (err) {
@@ -2682,6 +2733,7 @@ async function startServer() {
     try {
       const schema = z.object({
         productId: z.number().int().positive(),
+        variantId: z.string().max(60).optional().default(''),
         delta: z.number().int().min(-10000).max(10000),
         reason: z.string().min(2).max(200),
         warehouse: z.string().max(120).optional().default('Bhiwandi Hub, MH'),
@@ -2693,34 +2745,36 @@ async function startServer() {
         return;
       }
       const d = parsed.data;
-      const rows = await db.select().from(products).where(eq(products.id, d.productId)).limit(1);
-      if (rows.length === 0) {
-        res.status(404).json({ error: 'Product not found.' });
-        return;
-      }
-      const p = rows[0];
-      const updateObj: Partial<typeof products.$inferInsert> = {
-        warehouseLocation: d.warehouse,
-        updatedAt: new Date(),
-      };
-      if (d.field === 'available') updateObj.stockAvailable = Math.max(0, p.stockAvailable + d.delta);
-      if (d.field === 'incoming') updateObj.stockIncoming = Math.max(0, p.stockIncoming + d.delta);
-      if (d.field === 'damaged') updateObj.stockDamaged = Math.max(0, p.stockDamaged + d.delta);
+      const updated = await db.transaction(async (tx) => {
+        const [p] = await tx.select().from(products).where(eq(products.id, d.productId)).for('update').limit(1);
+        if (!p) throw new UserFacingError('Product not found.', 404);
+        const patch: Partial<typeof products.$inferInsert> = { warehouseLocation: d.warehouse, updatedAt: new Date() };
+        let label = '';
+        if (d.field === 'available' && p.variants.length > 0) {
+          const variant = p.variants.find((v) => v.id === d.variantId);
+          if (!variant) throw new UserFacingError('Choose which size or model to adjust.');
+          label = ` ${variant.label}`;
+          patch.variants = p.variants.map((v) => (v === variant ? { ...v, stock: Math.max(0, v.stock + d.delta) } : v));
+          patch.stockAvailable = variantTotal(patch.variants);
+        } else if (d.field === 'available') patch.stockAvailable = Math.max(0, p.stockAvailable + d.delta);
+        if (d.field === 'incoming') patch.stockIncoming = Math.max(0, p.stockIncoming + d.delta);
+        if (d.field === 'damaged') patch.stockDamaged = Math.max(0, p.stockDamaged + d.delta);
 
-      const [updated] = await db.update(products).set(updateObj).where(eq(products.id, p.id)).returning();
-      await db.insert(stockAdjustments).values({
-        productId: p.id,
-        sku: p.sku,
-        delta: d.delta,
-        reason: `[${d.field}] ${d.reason}`,
-        warehouse: d.warehouse,
-        performedBy: req.authCtx!.email,
+        const [row] = await tx.update(products).set(patch).where(eq(products.id, p.id)).returning();
+        await tx.insert(stockAdjustments).values({
+          productId: p.id,
+          sku: p.sku,
+          delta: d.delta,
+          reason: `[${d.field}${label}] ${d.reason}`,
+          warehouse: d.warehouse,
+          performedBy: req.authCtx!.email,
+        });
+        return row;
       });
-      await logAudit(req.authCtx!.email, 'STOCK_ADJUST', 'product', p.sku, `${d.field} ${d.delta >= 0 ? '+' : ''}${d.delta}`);
+      await logAudit(req.authCtx!.email, 'STOCK_ADJUST', 'product', updated.sku, `${d.field} ${d.delta >= 0 ? '+' : ''}${d.delta}`);
       res.json({ product: updated });
     } catch (err) {
-      console.error('Inventory adjust error:', err);
-      res.status(500).json({ error: 'Stock adjustment failed.' });
+      sendError(res, err, 'Stock adjustment failed.');
     }
   });
 
@@ -3030,7 +3084,7 @@ async function startServer() {
     email: z.string().trim().email('Enter a valid email address.').optional().or(z.literal('')),
     phone: z.string().trim().max(20).optional().or(z.literal('')),
     companyName: z.string().trim().max(150).optional().or(z.literal('')),
-    gstin: z.string().trim().max(20).optional().or(z.literal('')),
+    gstin: gstinField,
     role: z.enum(['customer', 'staff', 'manager', 'admin']),
     permissions: z.array(z.string()).optional().default([]),
   });
@@ -3710,6 +3764,7 @@ async function startServer() {
     await removeOldProducts();
     await makeDeliveryFree();
     await applyCategoryPhotos();
+    await removeSampleOrders();
   } catch (err) {
     console.error('Catalog setup failed:', err);
   }

@@ -131,6 +131,7 @@ export interface TrackingEvent {
 
 export interface OrderItemRecord {
   productId: number;
+  variantId?: string;
   sku: string;
   modelNumber: string;
   name: string;
@@ -144,6 +145,7 @@ export interface OrderItemRecord {
 
 export interface Order {
   id: number;
+  stockState: string;
   orderNumber: string;
   userId: number | null;
   guestEmail: string;

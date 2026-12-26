@@ -332,6 +332,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
 
   // Inventory adjustment
   const [adjProdId, setAdjProdId] = useState<number>(1);
+  const [adjVariantId, setAdjVariantId] = useState('');
   const [adjDelta, setAdjDelta] = useState<number>(5);
   const [adjField, setAdjField] = useState<'available' | 'incoming' | 'damaged'>('available');
   const [adjWarehouse, setAdjWarehouse] = useState('Bhiwandi Hub, MH');
@@ -742,6 +743,16 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
   const handleOrderUpdate = (id: number, patch: Record<string, string>) =>
     runAction(`/api/admin/orders/${id}`, 'PUT', patch, 'Order updated.');
 
+  const handleReturnedGoods = async (id: number, returnedGoods: 'good' | 'damaged') => {
+    const ok = await runAction(
+      `/api/admin/orders/${id}`,
+      'PUT',
+      { orderStatus: 'returned', returnedGoods },
+      returnedGoods === 'good' ? 'Goods added back to stock.' : 'Goods recorded as damaged.',
+    );
+    if (ok) onRefreshStorefront();
+  };
+
   const openDispatch = (ord: Order) => {
     setDispatchOrder(ord);
     setDispatchCourier(ord.courierPartner);
@@ -812,12 +823,15 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
     return `https://wa.me/91${digits}?text=${encodeURIComponent(text)}`;
   };
 
+  const adjVariants = data?.products.find((p) => p.id === adjProdId)?.variants || [];
+
   const handleStockAdjustment = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await authFetch('/api/admin/inventory/adjust', {
       method: 'POST',
       body: JSON.stringify({
         productId: adjProdId,
+        variantId: adjVariantId,
         delta: adjDelta,
         field: adjField,
         warehouse: adjWarehouse,
@@ -828,6 +842,9 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
       notify('Stock level adjusted.');
       await loadDashboard();
       onRefreshStorefront();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      notify(d.error || 'Unable to adjust stock.');
     }
   };
 
@@ -1400,7 +1417,13 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
                       <label className="font-bold text-neutral-700">Stock Available</label>
                       <input
                         type="number"
-                        value={editingProduct.stockAvailable}
+                        readOnly={editingProduct.variants.length > 0}
+                        title={editingProduct.variants.length > 0 ? 'Total of the variant stock below' : undefined}
+                        value={
+                          editingProduct.variants.length > 0
+                            ? editingProduct.variants.reduce((sum, v) => sum + v.stock, 0)
+                            : editingProduct.stockAvailable
+                        }
                         onChange={(e) => setEditingProduct({ ...editingProduct, stockAvailable: Number(e.target.value) })}
                         className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 font-mono"
                       />
@@ -3258,7 +3281,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
                                         >
                                           {prod.variants.map((v) => (
                                             <option key={v.id} value={v.id}>
-                                              {v.label} ({formatINR(prod.sellingPriceInr + v.priceDeltaInr)})
+                                              {v.label} ({formatINR(prod.sellingPriceInr + v.priceDeltaInr)}) · Stock: {v.stock}
                                             </option>
                                           ))}
                                         </select>
@@ -3268,7 +3291,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
                                       <input
                                         type="number"
                                         min={1}
-                                        max={Math.max(1, prod.stockAvailable)}
+                                        max={Math.max(1, variant ? Math.min(variant.stock, prod.stockAvailable) : prod.stockAvailable)}
                                         value={line.qty}
                                         onChange={(e) => {
                                           const nextQty = Math.max(1, Number(e.target.value) || 1);
@@ -3706,7 +3729,10 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
               <form onSubmit={handleStockAdjustment} className="rounded-xl border border-neutral-200 bg-white p-6 space-y-4 text-xs">
                 <h2 className="text-base font-extrabold text-[#101419]">Warehouse Stock Adjustment</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
-                  <select value={adjProdId} onChange={(e) => setAdjProdId(Number(e.target.value))} className="sm:col-span-2 rounded-lg border border-neutral-300 px-3 py-2">
+                  <select value={adjProdId} onChange={(e) => {
+                      setAdjProdId(Number(e.target.value));
+                      setAdjVariantId('');
+                    }} className="sm:col-span-2 rounded-lg border border-neutral-300 px-3 py-2">
                     {data.products.map((p) => <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>)}
                   </select>
                   <select value={adjField} onChange={(e) => setAdjField(e.target.value as typeof adjField)} className="rounded-lg border border-neutral-300 px-3 py-2">
@@ -3714,6 +3740,22 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
                     <option value="incoming">Incoming Stock</option>
                     <option value="damaged">Damaged Stock</option>
                   </select>
+                  {adjField === 'available' && adjVariants.length > 0 && (
+                    <select
+                      required
+                      aria-label="Size or model"
+                      value={adjVariantId}
+                      onChange={(e) => setAdjVariantId(e.target.value)}
+                      className="sm:col-span-3 rounded-lg border border-neutral-300 px-3 py-2"
+                    >
+                      <option value="">Choose size / model</option>
+                      {adjVariants.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.label} (Stock: {v.stock})
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <input type="number" value={adjDelta} onChange={(e) => setAdjDelta(Number(e.target.value))} className="rounded-lg border border-neutral-300 px-3 py-2 font-mono" />
                   <input value={adjWarehouse} onChange={(e) => setAdjWarehouse(e.target.value)} className="rounded-lg border border-neutral-300 px-3 py-2" />
                 </div>
@@ -5099,13 +5141,29 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
                           Order Status: <strong className="uppercase">{ord.orderStatus.replace(/_/g, ' ')}</strong> · Payment: <strong className="uppercase">{ord.paymentStatus}</strong>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono font-bold">{formatINR(ord.totalInr)}</span>
-                        {ord.orderStatus === 'return_requested' && (
-                          <button type="button" onClick={() => handleOrderUpdate(ord.id, { orderStatus: 'returned' })} className="rounded-lg bg-[#101419] px-3 py-1.5 font-bold text-[#FFC107] cursor-pointer">
-                            Goods Received Back
-                          </button>
+                        {(ord.orderStatus === 'return_requested' ||
+                          (ord.orderStatus === 'returned' && ['shipped', 'reserved'].includes(ord.stockState))) && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleReturnedGoods(ord.id, 'good')}
+                              className="rounded-lg bg-[#101419] px-3 py-1.5 font-bold text-[#FFC107] cursor-pointer"
+                            >
+                              Received: Add to Stock
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleReturnedGoods(ord.id, 'damaged')}
+                              className="rounded-lg border border-red-600 px-3 py-1.5 font-bold text-red-700 cursor-pointer"
+                            >
+                              Received: Damaged
+                            </button>
+                          </>
                         )}
+                        {ord.stockState === 'restocked' && <span className="font-bold text-emerald-700">Added to stock</span>}
+                        {ord.stockState === 'damaged' && <span className="font-bold text-red-700">Damaged, not in stock</span>}
                         {['refund_pending', 'refund_processing'].includes(ord.paymentStatus) && (
                           <button
                             type="button"

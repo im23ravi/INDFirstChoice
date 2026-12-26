@@ -581,6 +581,12 @@ export default function App() {
 
   const addToCart = (product: Product, variantId?: string, qty = 1) => {
     const variant = product.variants.find((v) => v.id === variantId) || product.variants[0];
+    // A product card shows the first option's price, so let the buyer pick another one on the product page
+    if (!variantId && variant && variant.stock <= 0) {
+      showToast('That option is out of stock. Please choose another one.');
+      navigate({ name: 'product', slug: product.slug });
+      return;
+    }
     const sku = variant ? `${product.sku}-${variant.skuSuffix}` : product.sku;
     const unitPriceInr = Math.max(1, product.sellingPriceInr + (variant?.priceDeltaInr ?? 0));
 

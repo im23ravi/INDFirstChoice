@@ -52,6 +52,7 @@ export interface OrderItemRecord {
   sku: string;
   modelNumber: string;
   name: string;
+  variantId?: string; // missing on orders placed before stock was tracked per variant
   variantLabel: string;
   qty: number;
   unitPriceInr: number;
@@ -217,7 +218,7 @@ export const orders = pgTable('orders', {
   paymentStatus: text('payment_status').notNull().default('pending'), // pending | paid | failed | cod_advance_pending | cod_pending | cod_settled | refund_pending | refund_processing | refunded
   razorpayOrderId: text('razorpay_order_id').notNull().default(''),
   razorpayPaymentId: text('razorpay_payment_id').notNull().default(''),
-  stockState: text('stock_state').notNull().default('reserved'), // none | reserved | released | shipped
+  stockState: text('stock_state').notNull().default('reserved'), // none | reserved | released | shipped | restocked | damaged
   invoiceNumber: text('invoice_number').notNull().default(''), // assigned once, in sequence, at dispatch or on request
   invoiceDate: timestamp('invoice_date'),
   refundAmountInr: integer('refund_amount_inr').notNull().default(0),

@@ -392,35 +392,37 @@ export function HomePage({
         </div>
       </section>
 
-      {/* Shop by Brand */}
-      <section className="mx-auto max-w-[1440px] px-4 lg:px-8 pb-12">
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-3">
-            <span className="h-6 w-1.5 rounded-full bg-[#FFC107]" />
-            <h2 className="text-xl font-extrabold text-[#101419]">Shop by Brand</h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate({ name: 'brands' })}
-            className="text-xs font-extrabold text-[#101419] hover:text-[#FF8500] cursor-pointer"
-          >
-            All Brands →
-          </button>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          {brands.map((brand) => (
+      {/* Shop by Brand: only useful once the store sells more than one */}
+      {brands.length > 1 && (
+        <section className="mx-auto max-w-[1440px] px-4 lg:px-8 pb-12">
+          <div className="flex items-center justify-between mb-5">
+            <div className="flex items-center gap-3">
+              <span className="h-6 w-1.5 rounded-full bg-[#FFC107]" />
+              <h2 className="text-xl font-extrabold text-[#101419]">Shop by Brand</h2>
+            </div>
             <button
-              key={brand.id}
               type="button"
-              onClick={() => onNavigate({ name: 'catalog', brandSlug: brand.slug })}
-              className="rounded-xl border border-neutral-200 bg-white p-4 text-left hover:border-[#FFC107] hover:shadow-sm transition-all cursor-pointer"
+              onClick={() => onNavigate({ name: 'brands' })}
+              className="text-xs font-extrabold text-[#101419] hover:text-[#FF8500] cursor-pointer"
             >
-              <div className="text-sm font-extrabold text-[#101419]">{brand.name}</div>
-              <div className="text-[11px] text-neutral-500 mt-0.5">{brand.country}</div>
+              All Brands →
             </button>
-          ))}
-        </div>
-      </section>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+            {brands.map((brand) => (
+              <button
+                key={brand.id}
+                type="button"
+                onClick={() => onNavigate({ name: 'catalog', brandSlug: brand.slug })}
+                className="rounded-xl border border-neutral-200 bg-white p-4 text-left hover:border-[#FFC107] hover:shadow-sm transition-all cursor-pointer"
+              >
+                <div className="text-sm font-extrabold text-[#101419]">{brand.name}</div>
+                <div className="text-[11px] text-neutral-500 mt-0.5">{brand.country}</div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Recently Viewed */}
       {recentProducts.length > 0 && (
