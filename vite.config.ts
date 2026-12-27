@@ -40,6 +40,8 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // Vite's own list, plus the database backups
+      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/backups/**'] },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

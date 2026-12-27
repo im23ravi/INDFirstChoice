@@ -32,11 +32,14 @@ import { importMachinewalahCatalog, removeOldProducts } from './src/db/machinewa
 import {
   createAdminSessionToken,
   createCustomerSessionToken,
+  createTwoFactorProof,
   getOrCreatePhoneUser,
   hasPermission,
+  isOwnerEmail,
   optionalAuth,
   requireAdmin,
   requireAuth,
+  STAFF_ROLES,
   type AuthRequest,
 } from './src/middleware/auth.ts';
 import { checkPinServiceability, createDelhiveryShipment, delhiveryBookingEnabled, delhiveryConfigured } from './src/lib/logistics.ts';
@@ -84,6 +87,28 @@ import {
   notifyShop,
   sendEmail,
 } from './src/lib/notify.ts';
+import {
+  beginTwoFactorSetup,
+  disableTwoFactor,
+  enableTwoFactor,
+  OWNER_SUBJECT,
+  renewRecoveryCodes,
+  resetTwoFactor,
+  staffSubject,
+  twoFactorStatus,
+  twoFactorSubjects,
+  useTwoFactorCode,
+} from './src/lib/two-factor.ts';
+import {
+  backupError,
+  backupFolder,
+  backupIfDue,
+  backupPath,
+  createBackup,
+  listBackups,
+  restoreBackup,
+  uploadPath,
+} from './src/lib/backup.ts';
 import { isTestMode } from './src/lib/runtime.ts';
 import { unitPrice, validateGstin } from './src/utils/format.ts';
 import type { ProductVariant } from './src/types.ts';
@@ -1368,9 +1393,12 @@ async function startServer() {
       const envPasscode = (process.env['ADMIN_PASSCODE'] || '').trim();
       const credRow = await db.select().from(siteSettings).where(eq(siteSettings.key, 'admin_credential')).limit(1);
       const hasClaimedPasscode = Boolean(credRow[0]?.value?.['hash']);
-      const isSignedInAdmin = Boolean(req.authCtx && ['admin', 'manager', 'staff'].includes(req.authCtx.role));
+      const isSignedInAdmin = Boolean(req.authCtx && STAFF_ROLES.includes(req.authCtx.role));
+      const subject = req.authCtx?.twoFactorSubject;
       res.json({
         isAdmin: isSignedInAdmin,
+        twoFactorRequired: Boolean(req.authCtx?.twoFactorPending),
+        twoFactorEnabled: Boolean(subject && (await twoFactorStatus(subject)).enabledAt),
         role: req.authCtx?.role ?? null,
         email: req.authCtx?.email ?? null,
         envConfigured: envPasscode.length > 0,
@@ -1416,6 +1444,13 @@ async function startServer() {
     }
   });
 
+  /** The passcode was right. The token opens nothing until the second step is done too, if that is on. */
+  const sendAdminSession = async (res: Response) => {
+    const { enabledAt } = await twoFactorStatus(OWNER_SUBJECT);
+    const token = createAdminSessionToken('admin@indfirstchoice.in');
+    res.json({ token, role: 'admin', twoFactorRequired: Boolean(enabledAt) });
+  };
+
   app.post('/api/admin/login', rateLimit(15, 60_000), async (req, res) => {
     try {
       const passcode = String(req.body?.passcode || '');
@@ -1431,8 +1466,7 @@ async function startServer() {
           res.status(401).json({ error: 'Invalid admin passcode.' });
           return;
         }
-        const token = createAdminSessionToken('admin@indfirstchoice.in');
-        res.json({ token, role: 'admin' });
+        await sendAdminSession(res);
         return;
       }
 
@@ -1447,13 +1481,177 @@ async function startServer() {
         res.status(401).json({ error: 'Invalid admin passcode.' });
         return;
       }
-      const token = createAdminSessionToken('admin@indfirstchoice.in');
-      res.json({ token, role: 'admin' });
+      await sendAdminSession(res);
     } catch (err) {
       console.error('Admin login error:', err);
       res.status(500).json({ error: 'Admin login failed.' });
     }
   });
+
+  // ==================== 2-STEP LOGIN (AUTHENTICATOR APP) ====================
+  const codeFrom = (req: Request) => z.string().trim().min(6).max(40).catch('').parse(req.body?.code);
+
+  app.post('/api/admin/2fa/verify', rateLimit(15, 60_000), optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx;
+      if (!ctx?.twoFactorPending || !ctx.twoFactorSubject) {
+        res.status(401).json({ error: 'Please sign in again.' });
+        return;
+      }
+      const { usedRecovery, recoveryLeft, enabledAt } = await useTwoFactorCode(ctx.twoFactorSubject, codeFrom(req));
+      if (usedRecovery) {
+        await logAudit(ctx.email || ctx.uid, 'USE_RECOVERY_CODE', 'auth', ctx.twoFactorSubject, `${recoveryLeft} recovery codes left`);
+      }
+      res.json({ proof: createTwoFactorProof(ctx.twoFactorSubject, enabledAt), usedRecovery, recoveryLeft });
+    } catch (err) {
+      sendError(res, err, 'Unable to check the code. Please try again.');
+    }
+  });
+
+  app.get('/api/admin/2fa', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx!;
+      const status = await twoFactorStatus(ctx.twoFactorSubject!);
+      let staff: Array<{ id: number; name: string; role: string; enabled: boolean }> = [];
+      if (ctx.role === 'admin') {
+        const [people, subjects] = await Promise.all([
+          db.select().from(users).where(inArray(users.role, [...STAFF_ROLES])).orderBy(users.fullName),
+          twoFactorSubjects(),
+        ]);
+        staff = people
+          .filter((u) => !isOwnerEmail(u.email))
+          .map((u) => ({
+            id: u.id,
+            name: u.fullName || u.email || u.phone,
+            role: u.role,
+            enabled: subjects.has(staffSubject(u.uid)),
+          }));
+      }
+      res.json({ enabled: Boolean(status.enabledAt), recoveryLeft: status.recoveryLeft, staff });
+    } catch (err) {
+      sendError(res, err, 'Unable to load 2-step login.');
+    }
+  });
+
+  app.post('/api/admin/2fa/setup', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx!;
+      const account = ctx.twoFactorSubject === OWNER_SUBJECT ? 'Admin' : ctx.email || ctx.phone || 'Staff';
+      res.json(await beginTwoFactorSetup(ctx.twoFactorSubject!, account));
+    } catch (err) {
+      sendError(res, err, 'Unable to start the setup. Please try again.');
+    }
+  });
+
+  app.post('/api/admin/2fa/enable', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx!;
+      const { codes, enabledAt } = await enableTwoFactor(ctx.twoFactorSubject!, codeFrom(req));
+      await logAudit(ctx.email || ctx.uid, 'ENABLE_2FA', 'auth', ctx.twoFactorSubject, '2-step login turned on');
+      res.json({ recoveryCodes: codes, proof: createTwoFactorProof(ctx.twoFactorSubject!, enabledAt) });
+    } catch (err) {
+      sendError(res, err, 'Unable to turn on 2-step login. Please try again.');
+    }
+  });
+
+  app.post('/api/admin/2fa/recovery-codes', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx!;
+      const codes = await renewRecoveryCodes(ctx.twoFactorSubject!, codeFrom(req));
+      await logAudit(ctx.email || ctx.uid, 'RENEW_RECOVERY_CODES', 'auth', ctx.twoFactorSubject, 'New recovery codes made');
+      res.json({ recoveryCodes: codes });
+    } catch (err) {
+      sendError(res, err, 'Unable to make new recovery codes. Please try again.');
+    }
+  });
+
+  app.post('/api/admin/2fa/disable', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx!;
+      await disableTwoFactor(ctx.twoFactorSubject!, codeFrom(req));
+      await logAudit(ctx.email || ctx.uid, 'DISABLE_2FA', 'auth', ctx.twoFactorSubject, '2-step login turned off');
+      res.json({ enabled: false });
+    } catch (err) {
+      sendError(res, err, 'Unable to turn off 2-step login. Please try again.');
+    }
+  });
+
+  // For a staff member who lost their phone. The owner's own entry can't be reset from here.
+  app.post('/api/admin/2fa/reset/:id', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      if (req.authCtx!.role !== 'admin') throw new UserFacingError('Only Admin accounts can reset 2-step login.', 403);
+      const id = z.coerce.number().int().positive().catch(0).parse(req.params['id']);
+      const [person] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+      if (!person || isOwnerEmail(person.email)) throw new UserFacingError('User not found.', 404);
+      await resetTwoFactor(staffSubject(person.uid));
+      await logAudit(req.authCtx!.email, 'RESET_2FA', 'user', String(id), `2-step login reset for ${person.fullName || person.email || person.phone}`);
+      res.json({ reset: true });
+    } catch (err) {
+      sendError(res, err, 'Unable to reset 2-step login.');
+    }
+  });
+
+  // ==================== DATABASE BACKUP (full admins only, see mayUseAdminRoute) ====================
+  app.get('/api/admin/backups', requireAdmin, (_req, res) => {
+    try {
+      res.json({ folder: backupFolder(), problem: backupError(), files: listBackups() });
+    } catch (err) {
+      sendError(res, err, 'Unable to read the backup folder.');
+    }
+  });
+
+  app.post('/api/admin/backups', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const file = await createBackup('manual');
+      await logAudit(req.authCtx!.email, 'CREATE_BACKUP', 'backup', file.name);
+      res.status(201).json({ file });
+    } catch (err) {
+      sendError(res, err, 'The backup could not be made. Check that the disk is not full.');
+    }
+  });
+
+  app.get('/api/admin/backups/:name', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const file = backupPath(req.params['name'] || '');
+      await logAudit(req.authCtx!.email, 'DOWNLOAD_BACKUP', 'backup', path.basename(file));
+      res.download(file, path.basename(file), { dotfiles: 'allow' });
+    } catch (err) {
+      sendError(res, err, 'Unable to download the backup.');
+    }
+  });
+
+  const restoreAndLog = async (req: AuthRequest, res: Response, file: string, label: string) => {
+    const { from, safetyCopy } = await restoreBackup(file);
+    await logAudit(req.authCtx!.email, 'RESTORE_BACKUP', 'backup', label, `Data of ${from} restored. Previous data is in ${safetyCopy.name}`);
+    res.json({ from, safetyCopy });
+  };
+
+  app.post('/api/admin/backups/:name/restore', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const file = backupPath(req.params['name'] || '');
+      await restoreAndLog(req, res, file, path.basename(file));
+    } catch (err) {
+      sendError(res, err, 'The backup could not be restored. Your data was not changed.');
+    }
+  });
+
+  app.post(
+    '/api/admin/backups/upload-restore',
+    requireAdmin,
+    express.raw({ type: 'application/gzip', limit: '500mb' }),
+    async (req: AuthRequest, res) => {
+      const file = uploadPath();
+      try {
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new UserFacingError('Choose a backup file first.');
+        await fs.promises.writeFile(file, req.body, { mode: 0o600 });
+        await restoreAndLog(req, res, file, 'uploaded file');
+      } catch (err) {
+        sendError(res, err, 'The backup could not be restored. Your data was not changed.');
+      } finally {
+        await fs.promises.rm(file, { force: true });
+      }
+    },
+  );
 
   // ==================== ADMIN PANEL API ROUTES ====================
   app.get('/api/admin/dashboard', requireAdmin, async (req: AuthRequest, res) => {
@@ -1571,6 +1769,7 @@ async function startServer() {
           paymentMode: paymentMode(),
           testMode: isTestMode(),
         },
+        backupProblem: req.authCtx!.role === 'admin' ? backupError() : '',
       });
     } catch (err) {
       console.error('Admin dashboard error:', err);
@@ -3778,6 +3977,16 @@ async function startServer() {
       }
     });
   }
+
+  if (process.env['ADMIN_2FA_RESET'] === 'true') {
+    const removed = await resetTwoFactor(OWNER_SUBJECT);
+    if (removed) await logAudit('server', 'RESET_2FA', 'auth', OWNER_SUBJECT, 'Reset with ADMIN_2FA_RESET at startup');
+    console.warn('ADMIN_2FA_RESET is on: the owner signs in without 2-step login. Remove it and set up 2-step login again.');
+  }
+
+  const runBackup = () => backupIfDue().catch((err) => console.error('Automatic backup failed:', err));
+  await runBackup(); // before the one-time data changes of a new version
+  setInterval(runBackup, 30 * 60_000).unref();
 
   try {
     await ensureSeeded();

@@ -59,7 +59,8 @@ import type {
   SupportTicket,
   UserProfile,
 } from '../types.ts';
-import { authFetch, setInMemoryAdminToken } from '../lib/firebase.ts';
+import { authFetch, setInMemoryAdminToken, setTwoFactorProof } from '../lib/firebase.ts';
+import { AdminSecurityPanel } from '../components/AdminSecurityPanel.tsx';
 import { AdminOrderDetails } from '../components/AdminOrderDetails.tsx';
 import { StateSelect } from '../components/StateSelect.tsx';
 import { formatINR, priceLabel, unitPrice } from '../utils/format.ts';
@@ -124,6 +125,7 @@ interface AdminDashboardData {
   auditLogs: Array<{ id: number; actorEmail: string; action: string; entityType: string; entityId: string; details: string; createdAt: string }>;
   settings: SiteSettings;
   integrations: { razorpayConfigured: boolean; delhiveryConfigured: boolean; emailConfigured: boolean; testMode: boolean; delhiveryBookingEnabled: boolean; paymentMode: 'simulated' | 'test' | 'live' };
+  backupProblem: string;
 }
 
 interface AdminPageProps {
@@ -157,7 +159,8 @@ type AdminSection =
   | 'seo'
   | 'reports'
   | 'settings'
-  | 'audit_logs';
+  | 'audit_logs'
+  | 'security';
 
 const RBAC_PERMISSION_OPTIONS: Array<{ key: string; label: string }> = [
   { key: 'products', label: 'Products & Catalog' },
@@ -208,12 +211,15 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
     isAdmin: boolean;
     needsFirstRunClaim: boolean;
     needsServerPasscode?: boolean;
+    twoFactorRequired?: boolean;
+    twoFactorEnabled?: boolean;
     permissions?: string[];
     role?: string | null;
     email: string | null;
   }>({ checked: false, isAdmin: false, needsFirstRunClaim: false, email: null });
 
   const [passcodeInput, setPasscodeInput] = useState('');
+  const [codeInput, setCodeInput] = useState('');
   const [authError, setAuthError] = useState('');
   const [section, setSection] = useState<AdminSection>('overview');
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
@@ -445,6 +451,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
     setLoading(true);
     try {
       const res = await authFetch('/api/admin/dashboard');
+      if (res.status === 401) await checkAdminAccess(); // the session has ended, so ask to sign in again
       if (res.ok) {
         const d = (await res.json()) as AdminDashboardData;
         setData(d);
@@ -489,7 +496,12 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
         return;
       }
       setInMemoryAdminToken(d.token);
+      setTwoFactorProof(null);
       setPasscodeInput('');
+      if (d.twoFactorRequired) {
+        setAuthStatus({ ...authStatus, twoFactorRequired: true });
+        return;
+      }
       setAuthStatus({
         checked: true,
         isAdmin: true,
@@ -497,6 +509,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
         email: 'admin@indfirstchoice.in',
         role: 'admin',
         permissions: ['all'],
+        twoFactorEnabled: false,
       });
       loadDashboard();
     } catch {
@@ -504,8 +517,61 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
     }
   };
 
+  const handleCodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    try {
+      const res = await authFetch('/api/admin/2fa/verify', { method: 'POST', body: JSON.stringify({ code: codeInput }) });
+      const d = await res.json();
+      if (!res.ok) {
+        setAuthError(d.error || 'Unable to check the code.');
+        return;
+      }
+      setTwoFactorProof(d.proof);
+      setCodeInput('');
+      await checkAdminAccess();
+      if (d.usedRecovery) notify(`Recovery code used. ${d.recoveryLeft} left.`);
+    } catch {
+      setAuthError('Network error. Please try again.');
+    }
+  };
+
   if (!authStatus.checked) {
     return <div className="p-12 text-center text-sm text-neutral-600">Checking admin authorization...</div>;
+  }
+
+  if (!authStatus.isAdmin && authStatus.twoFactorRequired) {
+    return (
+      <div className="bg-[#F5F6F8] min-h-screen py-14">
+        <div className="mx-auto max-w-md px-4">
+          <form onSubmit={handleCodeSubmit} className="rounded-2xl border border-neutral-200 bg-white p-8 space-y-4 text-[13px] shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#101419] text-[#FFC107]">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <h1 className="text-lg font-extrabold text-[#101419]">Enter your code</h1>
+            </div>
+            <p className="text-neutral-600">Open the authenticator app on your phone and type the 6-digit code for IND First Choice.</p>
+            <input
+              autoFocus
+              required
+              autoComplete="one-time-code"
+              aria-label="6-digit code or recovery code"
+              value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value)}
+              placeholder="6-digit code"
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2.5 font-mono text-base"
+            />
+            {authError && <p role="alert" className="font-semibold text-red-600">{authError}</p>}
+            <button type="submit" className="w-full rounded-lg bg-[#FFC107] py-3 font-extrabold text-[#101419] hover:bg-[#E5AC00] cursor-pointer">
+              Open Admin Console
+            </button>
+            <p className="text-neutral-600">Lost your phone? Type one of your recovery codes instead.</p>
+            <button type="button" onClick={onSignOut} className="font-semibold underline underline-offset-2 cursor-pointer">Cancel</button>
+          </form>
+        </div>
+      </div>
+    );
   }
 
   if (!authStatus.isAdmin) {
@@ -977,6 +1043,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
       items: [
         { id: 'reports', label: 'Reports', icon: BarChart3 },
         { id: 'settings', label: 'Website Settings', icon: Settings },
+        { id: 'security', label: 'Backup & 2-Step Login', icon: Lock },
         { id: 'audit_logs', label: 'Security & Audit Logs', icon: ShieldCheck },
       ],
     },
@@ -1239,6 +1306,18 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                   ? 'payments use Razorpay test keys, so no real money is taken. OTPs are shown on screen.'
                   : 'payments and OTP are simulated.'}{' '}
               Turn off APP_TEST_MODE before going live.
+            </div>
+          )}
+          {data && authStatus.twoFactorEnabled === false && section !== 'security' && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900">
+              2-step login is off. Turn it on so that nobody can open the admin panel with your password alone.
+              <button type="button" onClick={() => selectSection('security', 'admin')} className="rounded-lg bg-[#101419] px-4 py-2 text-white cursor-pointer">Set up</button>
+            </div>
+          )}
+          {data?.backupProblem && section !== 'security' && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-bold text-red-700">
+              {data.backupProblem}
+              <button type="button" onClick={() => selectSection('security', 'admin')} className="rounded-lg bg-[#101419] px-4 py-2 text-white cursor-pointer">Open backups</button>
             </div>
           )}
           {loading && !data && <div className="rounded-xl bg-white p-8 text-xs text-neutral-600">Loading admin metrics...</div>}
@@ -5619,6 +5698,18 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                 </button>
               </div>
             </div>
+          )}
+
+          {data && section === 'security' && (
+            <AdminSecurityPanel
+              isFullAdmin={authStatus.role === 'admin'}
+              notify={notify}
+              onTwoFactorChange={(enabled) => setAuthStatus((prev) => ({ ...prev, twoFactorEnabled: enabled }))}
+              onRestored={() => {
+                void loadDashboard();
+                onRefreshStorefront();
+              }}
+            />
           )}
 
           {data && section === 'audit_logs' && (
