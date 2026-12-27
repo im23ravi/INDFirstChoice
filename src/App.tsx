@@ -702,17 +702,19 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
-      <Header
-        categories={categories}
-        cartCount={cartCount}
-        wishlistCount={wishlistIds.length}
-        user={user}
-        settings={settings}
-        activeCategorySlug={route.name === 'catalog' ? route.categorySlug : undefined}
-        onNavigate={navigate}
-        onOpenCartDrawer={() => setCartDrawerOpen(true)}
-        onSignIn={handleOpenSignIn}
-      />
+      {route.name !== 'admin' && (
+        <Header
+          categories={categories}
+          cartCount={cartCount}
+          wishlistCount={wishlistIds.length}
+          user={user}
+          settings={settings}
+          activeCategorySlug={route.name === 'catalog' ? route.categorySlug : undefined}
+          onNavigate={navigate}
+          onOpenCartDrawer={() => setCartDrawerOpen(true)}
+          onSignIn={handleOpenSignIn}
+        />
+      )}
 
       {toastMsg && (
         <div className="fixed top-24 right-5 z-50 rounded-lg bg-[#101419] px-4 py-2.5 text-xs font-bold text-[#FFC107] shadow-lg border border-neutral-700">
@@ -851,11 +853,13 @@ export default function App() {
             onOpenDoc={(type, order, quotation) => setDocModal({ type, order, quotation })}
             onRefreshStorefront={fetchBootstrap}
             onSignInGoogle={handleGoogleSignIn}
+            onViewStore={() => navigate({ name: 'home' })}
+            onSignOut={handleSignOut}
           />
         )}
       </main>
 
-      <Footer categories={categories} settings={settings} onNavigate={navigate} />
+      {route.name !== 'admin' && <Footer categories={categories} settings={settings} onNavigate={navigate} />}
 
       {/* Slide-Over Cart Drawer */}
       {cartDrawerOpen && (
