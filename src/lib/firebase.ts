@@ -12,6 +12,7 @@ export const logOut = () => signOut(auth);
 // Sign-in tokens survive a page refresh. The admin one ends with the browser tab.
 const ADMIN_KEY = 'ifc_admin_token';
 const USER_KEY = 'ifc_user_token';
+const TWO_FACTOR_KEY = 'ifc_admin_2fa';
 
 function readToken(kind: 'localStorage' | 'sessionStorage', key: string): string | null {
   try {
@@ -36,6 +37,14 @@ let inMemoryUserToken: string | null = readToken('localStorage', USER_KEY);
 export function setInMemoryAdminToken(token: string | null) {
   inMemoryAdminToken = token;
   writeToken('sessionStorage', ADMIN_KEY, token);
+}
+
+let twoFactorProof: string | null = readToken('sessionStorage', TWO_FACTOR_KEY);
+
+/** Shows the server that the authenticator code was entered. Ends with the browser tab, like the admin token. */
+export function setTwoFactorProof(proof: string | null) {
+  twoFactorProof = proof;
+  writeToken('sessionStorage', TWO_FACTOR_KEY, proof);
 }
 
 export function getInMemoryAdminToken(): string | null {
@@ -69,6 +78,7 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
     throw new Error('Authentication required. Please sign in.');
   }
 
+  if (twoFactorProof) headers.set('X-Admin-2fa', twoFactorProof);
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -89,6 +99,7 @@ export async function optionalAuthFetch(input: string, init: RequestInit = {}): 
     headers.set('Authorization', `Bearer ${inMemoryAdminToken}`);
   }
 
+  if (twoFactorProof) headers.set('X-Admin-2fa', twoFactorProof);
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }

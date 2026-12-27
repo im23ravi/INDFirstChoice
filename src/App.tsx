@@ -7,6 +7,7 @@ import {
   getInMemoryUserToken,
   logOut,
   setInMemoryAdminToken,
+  setTwoFactorProof,
   setInMemoryUserToken,
   signInWithGoogle,
 } from './lib/firebase.ts';
@@ -573,6 +574,7 @@ export default function App() {
   const handleSignOut = async () => {
     await logOut();
     setInMemoryAdminToken(null);
+    setTwoFactorProof(null);
     setInMemoryUserToken(null);
     setUser(null);
     showToast('Signed out.');
