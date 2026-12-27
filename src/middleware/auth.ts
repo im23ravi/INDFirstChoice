@@ -4,6 +4,7 @@ import { and, eq, like } from 'drizzle-orm';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
 import { users } from '../db/schema.ts';
+import { OWNER_SUBJECT, staffSubject, twoFactorStatus } from '../lib/two-factor.ts';
 
 const OWNER_EMAIL = (process.env['ADMIN_EMAIL'] || 'ravi02552@gmail.com').toLowerCase();
 
@@ -21,6 +22,10 @@ export interface AuthenticatedContext {
   permissions: string[];
   isAdminSession?: boolean;
   authMethod?: 'firebase' | 'phone_otp' | 'admin_passcode';
+  /** Whose authenticator entry applies. Set for everyone who may open the admin panel. */
+  twoFactorSubject?: string;
+  /** The first step was right but the authenticator code is still missing, so there are no admin rights yet. */
+  twoFactorPending?: boolean;
 }
 
 export interface AuthRequest extends Request {
@@ -214,7 +219,48 @@ export async function getOrCreateDbUser(uid: string, email: string, fullName = '
   }
 }
 
+export const STAFF_ROLES: readonly string[] = ['admin', 'manager', 'staff'];
+
+export function isOwnerEmail(email: string): boolean {
+  return email.toLowerCase() === OWNER_EMAIL;
+}
+
+/** Proof that the second step was done. `enabledAt` ties it to the current setup, so a reset ends older proofs. */
+export function createTwoFactorProof(subject: string, enabledAt: string): string {
+  const payload = Buffer.from(JSON.stringify({ subject, enabledAt, exp: Date.now() + 1000 * 60 * 60 * 8 })).toString('base64url');
+  const sig = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(`2fa:${payload}`).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function isValidTwoFactorProof(proof: string, subject: string, enabledAt: string): boolean {
+  const [payload, sig, extra] = proof.split('.');
+  if (!payload || !sig || extra !== undefined) return false;
+  const a = Buffer.from(sig);
+  const b = Buffer.from(crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(`2fa:${payload}`).digest('base64url'));
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { subject: string; enabledAt: string; exp: number };
+  return parsed.subject === subject && parsed.enabledAt === enabledAt && Date.now() < parsed.exp;
+}
+
+/** Every way of signing in passes through here, so none of them can go around the second step. */
 async function resolveAuthFromRequest(req: Request): Promise<AuthenticatedContext | null> {
+  const ctx = await resolveFirstStep(req);
+  if (!ctx || !STAFF_ROLES.includes(ctx.role)) return ctx;
+  const isOwner = ctx.isAdminSession || (ctx.authMethod === 'firebase' && isOwnerEmail(ctx.verifiedEmail || ''));
+  const subject = isOwner ? OWNER_SUBJECT : staffSubject(ctx.uid);
+  const pending = { ...ctx, twoFactorSubject: subject, role: 'customer', permissions: [], twoFactorPending: true };
+  try {
+    const { enabledAt } = await twoFactorStatus(subject);
+    const proof = String(req.headers['x-admin-2fa'] || '');
+    if (enabledAt && !isValidTwoFactorProof(proof, subject, enabledAt)) return pending;
+    return { ...ctx, twoFactorSubject: subject };
+  } catch (error) {
+    console.error('2-step login check failed:', error);
+    return pending;
+  }
+}
+
+async function resolveFirstStep(req: Request): Promise<AuthenticatedContext | null> {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return null;
@@ -317,6 +363,7 @@ function mayUseAdminRoute(ctx: AuthenticatedContext, req: Request): boolean {
   if (ctx.role === 'admin') return true;
   const area = req.path.split('/')[3] || '';
   if (area === 'dashboard') return true; // the handler returns only what the person may see
+  if (area === '2fa') return true; // everyone manages their own 2-step login
   const needed =
     area === 'reports' ? REPORT_PERMISSION[String(req.query['type'] || 'sales')] : AREA_PERMISSION[area];
   return Boolean(needed) && hasPermission(ctx, needed);
@@ -328,7 +375,11 @@ export const requireAdmin = async (req: AuthRequest, res: Response, next: NextFu
     res.status(401).json({ error: 'Admin authentication required.' });
     return;
   }
-  if (!['admin', 'manager', 'staff'].includes(ctx.role)) {
+  if (ctx.twoFactorPending) {
+    res.status(401).json({ error: 'Enter the code from your authenticator app.', twoFactorRequired: true });
+    return;
+  }
+  if (!STAFF_ROLES.includes(ctx.role)) {
     res.status(403).json({ error: 'Forbidden: Admin or staff privileges required.' });
     return;
   }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Heart, ShoppingCart, Wrench } from 'lucide-react';
 import type { Brand, Category, Product } from '../types.ts';
-import { calcDiscountPercent, formatINR } from '../utils/format.ts';
+import { calcDiscountPercent, formatINR, priceLabel } from '../utils/format.ts';
 
 interface ProductCardProps {
   product: Product;
@@ -32,7 +32,8 @@ export function ProductCard({
 }: ProductCardProps) {
   const [imgError, setImgError] = useState(false);
   const [qty, setQty] = useState(1);
-  const discount = calcDiscountPercent(product.mrpInr, product.sellingPriceInr);
+  const onRequest = !(product.sellingPriceInr > 0);
+  const discount = onRequest ? 0 : calcDiscountPercent(product.mrpInr, product.sellingPriceInr);
   const inStock = product.stockAvailable > 0;
   const imgSrc = product.images[0] || '';
 
@@ -84,7 +85,7 @@ export function ProductCard({
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-neutral-100 pt-3">
             <div className="flex items-baseline gap-2.5">
               <span className="font-mono text-xl font-extrabold text-[#101419] tabular-nums">
-                {formatINR(product.sellingPriceInr)}
+                {priceLabel(product.sellingPriceInr)}
               </span>
               {discount > 0 && (
                 <>
@@ -120,12 +121,12 @@ export function ProductCard({
               </button>
               <button
                 type="button"
-                disabled={!inStock}
-                onClick={() => onAddToCart(product, undefined, qty)}
+                disabled={!inStock && !onRequest}
+                onClick={() => (onRequest ? onOpenProduct(product.slug) : onAddToCart(product, undefined, qty))}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFC107] px-4 py-2 text-xs font-extrabold text-[#101419] hover:bg-[#E5AC00] disabled:opacity-45 cursor-pointer whitespace-nowrap"
               >
-                <ShoppingCart className="h-3.5 w-3.5" />
-                Add to Cart
+                {!onRequest && <ShoppingCart className="h-3.5 w-3.5" />}
+                {onRequest ? 'Get a Quote' : 'Add to Cart'}
               </button>
             </div>
           </div>
@@ -222,7 +223,7 @@ export function ProductCard({
       <div className="px-4 pb-4 pt-1 space-y-2.5">
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="font-mono text-lg font-extrabold text-[#101419] tabular-nums">
-            {formatINR(product.sellingPriceInr)}
+            {priceLabel(product.sellingPriceInr)}
           </span>
           {discount > 0 && (
             <>
@@ -237,7 +238,7 @@ export function ProductCard({
         </div>
 
         <div className="flex items-center gap-2">
-          {showQtyStepper && (
+          {showQtyStepper && !onRequest && (
             <div className="inline-flex items-center rounded-lg border border-neutral-300 bg-white text-xs shrink-0">
               <button
                 type="button"
@@ -259,12 +260,12 @@ export function ProductCard({
 
           <button
             type="button"
-            disabled={!inStock}
-            onClick={() => onAddToCart(product, undefined, qty)}
+            disabled={!inStock && !onRequest}
+            onClick={() => (onRequest ? onOpenProduct(product.slug) : onAddToCart(product, undefined, qty))}
             className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FFC107] px-3 py-2 text-xs font-extrabold text-[#101419] hover:bg-[#E5AC00] disabled:opacity-45 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ShoppingCart className="h-3.5 w-3.5" />
-            <span>{inStock ? 'Add to Cart' : 'Out of Stock'}</span>
+            {!onRequest && <ShoppingCart className="h-3.5 w-3.5" />}
+            <span>{onRequest ? 'Get a Quote' : inStock ? 'Add to Cart' : 'Out of Stock'}</span>
           </button>
         </div>
       </div>

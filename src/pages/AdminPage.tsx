@@ -59,9 +59,11 @@ import type {
   SupportTicket,
   UserProfile,
 } from '../types.ts';
-import { authFetch, setInMemoryAdminToken } from '../lib/firebase.ts';
+import { authFetch, setInMemoryAdminToken, setTwoFactorProof } from '../lib/firebase.ts';
+import { AdminSecurityPanel } from '../components/AdminSecurityPanel.tsx';
+import { AdminOrderDetails } from '../components/AdminOrderDetails.tsx';
 import { StateSelect } from '../components/StateSelect.tsx';
-import { formatINR } from '../utils/format.ts';
+import { formatINR, priceLabel, unitPrice } from '../utils/format.ts';
 import { INDIAN_STATES, parseOrderMetaNotes } from '../utils/challan.ts';
 
 async function readImageFileAsDataUrl(file: File): Promise<string> {
@@ -101,6 +103,7 @@ interface AdminDashboardData {
     deliveredOrders: number;
     returnOrders: number;
     totalRevenue: number;
+    awaitingPaymentAmount: number;
     grossProfit: number;
     lowStockCount: number;
     paidOnlineRevenue: number;
@@ -122,6 +125,7 @@ interface AdminDashboardData {
   auditLogs: Array<{ id: number; actorEmail: string; action: string; entityType: string; entityId: string; details: string; createdAt: string }>;
   settings: SiteSettings;
   integrations: { razorpayConfigured: boolean; delhiveryConfigured: boolean; emailConfigured: boolean; testMode: boolean; delhiveryBookingEnabled: boolean; paymentMode: 'simulated' | 'test' | 'live' };
+  backupProblem: string;
 }
 
 interface AdminPageProps {
@@ -155,7 +159,8 @@ type AdminSection =
   | 'seo'
   | 'reports'
   | 'settings'
-  | 'audit_logs';
+  | 'audit_logs'
+  | 'security';
 
 const RBAC_PERMISSION_OPTIONS: Array<{ key: string; label: string }> = [
   { key: 'products', label: 'Products & Catalog' },
@@ -206,12 +211,15 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
     isAdmin: boolean;
     needsFirstRunClaim: boolean;
     needsServerPasscode?: boolean;
+    twoFactorRequired?: boolean;
+    twoFactorEnabled?: boolean;
     permissions?: string[];
     role?: string | null;
     email: string | null;
   }>({ checked: false, isAdmin: false, needsFirstRunClaim: false, email: null });
 
   const [passcodeInput, setPasscodeInput] = useState('');
+  const [codeInput, setCodeInput] = useState('');
   const [authError, setAuthError] = useState('');
   const [section, setSection] = useState<AdminSection>('overview');
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
@@ -403,6 +411,9 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
   const [dispatchOrder, setDispatchOrder] = useState<Order | null>(null);
   const [dispatchCourier, setDispatchCourier] = useState('');
   const [dispatchAwb, setDispatchAwb] = useState('');
+  const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [reopenTarget, setReopenTarget] = useState<Order | null>(null);
   const [refundOrder, setRefundOrder] = useState<Order | null>(null);
   const [refundReference, setRefundReference] = useState('');
   const [convertQuote, setConvertQuote] = useState<Quotation | null>(null);
@@ -440,6 +451,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
     setLoading(true);
     try {
       const res = await authFetch('/api/admin/dashboard');
+      if (res.status === 401) await checkAdminAccess(); // the session has ended, so ask to sign in again
       if (res.ok) {
         const d = (await res.json()) as AdminDashboardData;
         setData(d);
@@ -484,7 +496,12 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
         return;
       }
       setInMemoryAdminToken(d.token);
+      setTwoFactorProof(null);
       setPasscodeInput('');
+      if (d.twoFactorRequired) {
+        setAuthStatus({ ...authStatus, twoFactorRequired: true });
+        return;
+      }
       setAuthStatus({
         checked: true,
         isAdmin: true,
@@ -492,6 +509,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
         email: 'admin@indfirstchoice.in',
         role: 'admin',
         permissions: ['all'],
+        twoFactorEnabled: false,
       });
       loadDashboard();
     } catch {
@@ -499,8 +517,61 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
     }
   };
 
+  const handleCodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    try {
+      const res = await authFetch('/api/admin/2fa/verify', { method: 'POST', body: JSON.stringify({ code: codeInput }) });
+      const d = await res.json();
+      if (!res.ok) {
+        setAuthError(d.error || 'Unable to check the code.');
+        return;
+      }
+      setTwoFactorProof(d.proof);
+      setCodeInput('');
+      await checkAdminAccess();
+      if (d.usedRecovery) notify(`Recovery code used. ${d.recoveryLeft} left.`);
+    } catch {
+      setAuthError('Network error. Please try again.');
+    }
+  };
+
   if (!authStatus.checked) {
     return <div className="p-12 text-center text-sm text-neutral-600">Checking admin authorization...</div>;
+  }
+
+  if (!authStatus.isAdmin && authStatus.twoFactorRequired) {
+    return (
+      <div className="bg-[#F5F6F8] min-h-screen py-14">
+        <div className="mx-auto max-w-md px-4">
+          <form onSubmit={handleCodeSubmit} className="rounded-2xl border border-neutral-200 bg-white p-8 space-y-4 text-[13px] shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#101419] text-[#FFC107]">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <h1 className="text-lg font-extrabold text-[#101419]">Enter your code</h1>
+            </div>
+            <p className="text-neutral-600">Open the authenticator app on your phone and type the 6-digit code for IND First Choice.</p>
+            <input
+              autoFocus
+              required
+              autoComplete="one-time-code"
+              aria-label="6-digit code or recovery code"
+              value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value)}
+              placeholder="6-digit code"
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2.5 font-mono text-base"
+            />
+            {authError && <p role="alert" className="font-semibold text-red-600">{authError}</p>}
+            <button type="submit" className="w-full rounded-lg bg-[#FFC107] py-3 font-extrabold text-[#101419] hover:bg-[#E5AC00] cursor-pointer">
+              Open Admin Console
+            </button>
+            <p className="text-neutral-600">Lost your phone? Type one of your recovery codes instead.</p>
+            <button type="button" onClick={onSignOut} className="font-semibold underline underline-offset-2 cursor-pointer">Cancel</button>
+          </form>
+        </div>
+      </div>
+    );
   }
 
   if (!authStatus.isAdmin) {
@@ -757,6 +828,40 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
   const handleOrderUpdate = (id: number, patch: Record<string, string>) =>
     runAction(`/api/admin/orders/${id}`, 'PUT', patch, 'Order updated.');
 
+  const handleCancelOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelTarget || actionBusy) return;
+    setActionBusy(true);
+    const ok = await runAction(
+      `/api/admin/orders/${cancelTarget.id}`,
+      'PUT',
+      { orderStatus: 'cancelled', trackingNote: cancelReason.trim() },
+      `Order ${cancelTarget.orderNumber} cancelled.`,
+    );
+    setActionBusy(false);
+    if (ok) {
+      setCancelTarget(null);
+      onRefreshStorefront();
+    }
+  };
+
+  const handleReopenOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reopenTarget || actionBusy) return;
+    setActionBusy(true);
+    const ok = await runAction(
+      `/api/admin/orders/${reopenTarget.id}/reopen`,
+      'POST',
+      {},
+      `Order ${reopenTarget.orderNumber} is confirmed again.`,
+    );
+    setActionBusy(false);
+    if (ok) {
+      setReopenTarget(null);
+      onRefreshStorefront();
+    }
+  };
+
   const handleReturnedGoods = async (id: number, returnedGoods: 'good' | 'damaged') => {
     const ok = await runAction(
       `/api/admin/orders/${id}`,
@@ -938,6 +1043,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
       items: [
         { id: 'reports', label: 'Reports', icon: BarChart3 },
         { id: 'settings', label: 'Website Settings', icon: Settings },
+        { id: 'security', label: 'Backup & 2-Step Login', icon: Lock },
         { id: 'audit_logs', label: 'Security & Audit Logs', icon: ShieldCheck },
       ],
     },
@@ -1136,7 +1242,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
               {productHits.map((p) => (
                 <button key={p.id} type="button" onClick={() => openProduct(p)} className="block w-full rounded-lg px-2.5 py-2 text-left hover:bg-neutral-100 cursor-pointer">
                   <div className="font-bold">{p.name}</div>
-                  <div className="text-[13px] text-neutral-600">{p.sku} · {formatINR(p.sellingPriceInr)} · Stock {p.stockAvailable}</div>
+                  <div className="text-[13px] text-neutral-600">{p.sku} · {priceLabel(p.sellingPriceInr)} · Stock {p.stockAvailable}</div>
                 </button>
               ))}
               {orderHits.length === 0 && productHits.length === 0 && <div className="px-2.5 py-3 text-neutral-600">No order or product found.</div>}
@@ -1200,6 +1306,18 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                   ? 'payments use Razorpay test keys, so no real money is taken. OTPs are shown on screen.'
                   : 'payments and OTP are simulated.'}{' '}
               Turn off APP_TEST_MODE before going live.
+            </div>
+          )}
+          {data && authStatus.twoFactorEnabled === false && section !== 'security' && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900">
+              2-step login is off. Turn it on so that nobody can open the admin panel with your password alone.
+              <button type="button" onClick={() => selectSection('security', 'admin')} className="rounded-lg bg-[#101419] px-4 py-2 text-white cursor-pointer">Set up</button>
+            </div>
+          )}
+          {data?.backupProblem && section !== 'security' && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-bold text-red-700">
+              {data.backupProblem}
+              <button type="button" onClick={() => selectSection('security', 'admin')} className="rounded-lg bg-[#101419] px-4 py-2 text-white cursor-pointer">Open backups</button>
             </div>
           )}
           {loading && !data && <div className="rounded-xl bg-white p-8 text-xs text-neutral-600">Loading admin metrics...</div>}
@@ -1331,9 +1449,10 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                 {[
                   { label: 'Total Revenue', val: formatINR(data.kpis.totalRevenue) },
+                  { label: 'Payment Awaited (not in revenue)', val: formatINR(data.kpis.awaitingPaymentAmount) },
                   { label: 'Gross Profit (Est.)', val: formatINR(data.kpis.grossProfit) },
                   { label: 'Total Orders', val: String(data.kpis.totalOrders) },
                   { label: 'Units Sold', val: String(data.kpis.totalSales) },
@@ -1655,7 +1774,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                       />
                     </div>
                     <div>
-                      <label className="font-bold text-neutral-700">Selling Price (₹)</label>
+                      <label className="font-bold text-neutral-700">Selling Price (₹, 0 = Price on request)</label>
                       <input
                         type="number"
                         required
@@ -2250,7 +2369,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                     </select>
                     <input placeholder="HSN Code" value={newProd.hsnCode} onChange={(e) => setNewProd({ ...newProd, hsnCode: e.target.value })} className="rounded-lg border border-neutral-300 px-3 py-2 font-mono" />
                     <input type="number" placeholder="MRP INR" value={newProd.mrpInr} onChange={(e) => setNewProd({ ...newProd, mrpInr: Number(e.target.value) })} className="rounded-lg border border-neutral-300 px-3 py-2 font-mono" />
-                    <input type="number" placeholder="Selling Price INR" value={newProd.sellingPriceInr} onChange={(e) => setNewProd({ ...newProd, sellingPriceInr: Number(e.target.value) })} className="rounded-lg border border-neutral-300 px-3 py-2 font-mono" />
+                    <input type="number" placeholder="Selling Price INR (0 = Price on request)" title="0 = Price on request" value={newProd.sellingPriceInr} onChange={(e) => setNewProd({ ...newProd, sellingPriceInr: Number(e.target.value) })} className="rounded-lg border border-neutral-300 px-3 py-2 font-mono" />
                     <input type="number" placeholder="Purchase Price INR" value={newProd.purchasePriceInr} onChange={(e) => setNewProd({ ...newProd, purchasePriceInr: Number(e.target.value) })} className="rounded-lg border border-neutral-300 px-3 py-2 font-mono" />
                     <input placeholder="Capacity (e.g. 2 Ton)" value={newProd.capacitySpec} onChange={(e) => setNewProd({ ...newProd, capacitySpec: e.target.value })} className="rounded-lg border border-neutral-300 px-3 py-2" />
                     <input placeholder="Motor Power (e.g. 2 HP)" value={newProd.motorPowerSpec} onChange={(e) => setNewProd({ ...newProd, motorPowerSpec: e.target.value })} className="rounded-lg border border-neutral-300 px-3 py-2" />
@@ -2426,7 +2545,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                             </div>
                           </td>
                           <td className="p-3 font-mono font-bold">{p.sku}</td>
-                          <td className="p-3 text-right font-mono">{formatINR(p.sellingPriceInr)}</td>
+                          <td className="p-3 text-right font-mono">{priceLabel(p.sellingPriceInr)}</td>
                           <td className="p-3 text-right font-mono">{p.variants.length}</td>
                           <td className="p-3 text-right font-mono">{p.stockAvailable}</td>
                           <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
@@ -3182,16 +3301,36 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                     <div className="font-mono text-base font-extrabold">{formatINR(ord.totalInr)}</div>
                   </div>
 
+                  <AdminOrderDetails order={ord} />
+
                   <div className="flex flex-wrap items-center gap-2">
                     <select
+                      aria-label={`Status of ${ord.orderNumber}`}
                       value={ord.orderStatus}
-                      onChange={(e) => handleOrderUpdate(ord.id, { orderStatus: e.target.value })}
+                      disabled={ord.orderStatus === 'cancelled'}
+                      onChange={(e) => {
+                        if (e.target.value === 'cancelled') {
+                          setCancelReason('');
+                          setCancelTarget(ord);
+                        } else handleOrderUpdate(ord.id, { orderStatus: e.target.value });
+                      }}
                       className="rounded-lg border border-neutral-300 bg-[#F5F6F8] px-3 py-1.5 font-bold"
                     >
                       {['new', 'confirmed', 'packing', 'ready_to_dispatch', 'shipped', 'in_transit', 'delivered', 'cancelled', 'return_requested', 'returned'].map((st) => (
                         <option key={st} value={st}>{st.replace(/_/g, ' ').toUpperCase()}</option>
                       ))}
                     </select>
+
+                    {ord.orderStatus === 'cancelled' &&
+                      (ord.paymentStatus === 'refund_pending' || (ord.paymentStatus === 'failed' && !ord.razorpayOrderId)) && (
+                        <button
+                          type="button"
+                          onClick={() => setReopenTarget(ord)}
+                          className="rounded-lg border border-[#101419] px-3 py-1.5 font-bold text-[#101419] cursor-pointer"
+                        >
+                          Reopen Order
+                        </button>
+                      )}
 
                     {ord.paymentMethod === 'cod' && ord.paymentStatus === 'cod_pending' && (
                       <button
@@ -3517,7 +3656,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                                   </div>
                                 </div>
                                 <div className="font-mono font-extrabold text-[#101419] shrink-0">
-                                  {formatINR(p.sellingPriceInr)}
+                                  {priceLabel(p.sellingPriceInr)}
                                 </div>
                               </button>
                             ))}
@@ -3546,7 +3685,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                                 const prod = data.products.find((p) => p.id === line.productId);
                                 if (!prod) return null;
                                 const variant = prod.variants.find((v) => v.id === line.variantId) || prod.variants[0];
-                                const catPrice = prod.sellingPriceInr + (variant?.priceDeltaInr || 0);
+                                const catPrice = unitPrice(prod, variant) ?? 0;
                                 const customNum = line.customPriceText.trim()
                                   ? Number(line.customPriceText.replace(/[₹,\s]/g, ''))
                                   : NaN;
@@ -3571,7 +3710,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                                         >
                                           {prod.variants.map((v) => (
                                             <option key={v.id} value={v.id}>
-                                              {v.label} ({formatINR(prod.sellingPriceInr + v.priceDeltaInr)}) · Stock: {v.stock}
+                                              {v.label} ({priceLabel(unitPrice(prod, v))}) · Stock: {v.stock}
                                             </option>
                                           ))}
                                         </select>
@@ -3598,7 +3737,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                                         type="text"
                                         inputMode="numeric"
                                         value={line.customPriceText}
-                                        placeholder={String(catPrice)}
+                                        placeholder={catPrice > 0 ? String(catPrice) : 'Type price'}
                                         onChange={(e) => {
                                           setMoLines((prev) =>
                                             prev.map((l) => (l.key === line.key ? { ...l, customPriceText: e.target.value } : l))
@@ -5561,6 +5700,18 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
             </div>
           )}
 
+          {data && section === 'security' && (
+            <AdminSecurityPanel
+              isFullAdmin={authStatus.role === 'admin'}
+              notify={notify}
+              onTwoFactorChange={(enabled) => setAuthStatus((prev) => ({ ...prev, twoFactorEnabled: enabled }))}
+              onRestored={() => {
+                void loadDashboard();
+                onRefreshStorefront();
+              }}
+            />
+          )}
+
           {data && section === 'audit_logs' && (
             <div className="space-y-4 text-xs">
               <h2 className="text-xl font-extrabold text-[#101419]">Security &amp; Admin Audit Logs</h2>
@@ -5702,6 +5853,52 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setDispatchOrder(null)} className="rounded-lg border border-neutral-300 px-4 py-2 font-bold cursor-pointer">Cancel</button>
               <button type="submit" disabled={actionBusy} className="rounded-lg bg-[#FFC107] px-4 py-2 font-extrabold text-[#101419] disabled:opacity-50 cursor-pointer">Mark Dispatched</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <form onSubmit={handleCancelOrder} role="dialog" aria-modal="true" aria-label="Cancel order" className="w-full max-w-md rounded-xl bg-white p-6 space-y-4 text-xs">
+            <h3 className="text-base font-extrabold">Cancel order {cancelTarget.orderNumber}?</h3>
+            <p className="text-sm text-neutral-700">
+              {cancelTarget.customerName} · {formatINR(cancelTarget.totalInr)}. The items go back to stock, any money received is
+              listed for refund, and the customer gets an email if email is set up.
+            </p>
+            <label className="block font-bold text-neutral-700">
+              Reason (the customer can see it)
+              <input
+                required
+                minLength={3}
+                maxLength={300}
+                autoFocus
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-base font-normal"
+              />
+            </label>
+            {toast && <p role="alert" className="font-semibold text-red-700">{toast}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setCancelTarget(null)} className="rounded-lg border border-neutral-300 px-4 py-2 font-bold cursor-pointer">Keep Order</button>
+              <button type="submit" disabled={actionBusy} className="rounded-lg bg-[#C01818] px-4 py-2 font-extrabold text-white disabled:opacity-50 cursor-pointer">Yes, Cancel Order</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {reopenTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <form onSubmit={handleReopenOrder} role="dialog" aria-modal="true" aria-label="Reopen order" className="w-full max-w-md rounded-xl bg-white p-6 space-y-4 text-xs">
+            <h3 className="text-base font-extrabold">Reopen order {reopenTarget.orderNumber}?</h3>
+            <p className="text-sm text-neutral-700">
+              The order becomes confirmed again, its stock is held again and any waiting refund is removed. The customer is not told
+              automatically, so call them first.
+            </p>
+            {toast && <p role="alert" className="font-semibold text-red-700">{toast}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setReopenTarget(null)} className="rounded-lg border border-neutral-300 px-4 py-2 font-bold cursor-pointer">Keep Cancelled</button>
+              <button type="submit" disabled={actionBusy} className="rounded-lg bg-[#FFC107] px-4 py-2 font-extrabold text-[#101419] disabled:opacity-50 cursor-pointer">Yes, Reopen</button>
             </div>
           </form>
         </div>

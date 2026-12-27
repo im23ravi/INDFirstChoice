@@ -28,6 +28,16 @@ See `.env.example` for the full list. The ones that matter before going live:
 3. Start development server on port 3000: `npm run dev`
 4. Production build: `npm run build` followed by `npm start`
 
+## Backup and 2-Step Admin Login
+
+Both are in the admin panel under **Backup & 2-Step Login**.
+
+- **Backup** (`src/lib/backup.ts`): made when the server starts and every 6 hours, on demand, and before every restore, into `BACKUP_DIR`. Kept: everything from the last 2 days, one per day for 30 days, one per month for a year, and every backup made by hand. A restore runs in one transaction, so it either completes or changes nothing. The files contain customer data but no login secrets.
+- A new table must be added to `BACKUP_TABLES` in `src/lib/backup.ts`, parents before children. The server refuses to back up while one is missing.
+- The backup folder is on the server's own disk. On a live site also switch on the database provider's backups, and never use a folder that is wiped on redeploy.
+- **2-step login** (`src/lib/two-factor.ts`): authenticator app codes (TOTP), one entry per person, checked for every way of signing in. The passcode and the owner's Google account share the owner's entry. It is off until the person sets it up.
+- Lost phone: use a recovery code, or for staff ask a full admin to reset it. If the owner has lost the codes too, restart once with `ADMIN_2FA_RESET=true`.
+
 ## Testing Checklist
 
 1. **Storefront & Catalog**: Browse categories from the yellow **All Categories** mega menu, test live search autocomplete, filter by brand/capacity/motor power/price, and compare up to 4 products side-by-side.

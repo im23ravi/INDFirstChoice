@@ -7,6 +7,7 @@ import {
   getInMemoryUserToken,
   logOut,
   setInMemoryAdminToken,
+  setTwoFactorProof,
   setInMemoryUserToken,
   signInWithGoogle,
 } from './lib/firebase.ts';
@@ -24,7 +25,7 @@ import type {
   UserProfile,
   ViewRoute,
 } from './types.ts';
-import { formatINR } from './utils/format.ts';
+import { formatINR, unitPrice } from './utils/format.ts';
 import { applyDynamicSeo } from './utils/seo.ts';
 import { Header } from './components/Header.tsx';
 import { Footer } from './components/Footer.tsx';
@@ -573,6 +574,7 @@ export default function App() {
   const handleSignOut = async () => {
     await logOut();
     setInMemoryAdminToken(null);
+    setTwoFactorProof(null);
     setInMemoryUserToken(null);
     setUser(null);
     showToast('Signed out.');
@@ -588,7 +590,12 @@ export default function App() {
       return;
     }
     const sku = variant ? `${product.sku}-${variant.skuSuffix}` : product.sku;
-    const unitPriceInr = Math.max(1, product.sellingPriceInr + (variant?.priceDeltaInr ?? 0));
+    const unitPriceInr = unitPrice(product, variant);
+    if (unitPriceInr === null) {
+      showToast('This product is sold on quotation. Ask us for a price.');
+      navigate({ name: 'product', slug: product.slug });
+      return;
+    }
 
     setCart((prev) => {
       const existing = prev.find((i) => i.sku === sku);

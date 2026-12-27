@@ -32,11 +32,14 @@ import { importMachinewalahCatalog, removeOldProducts } from './src/db/machinewa
 import {
   createAdminSessionToken,
   createCustomerSessionToken,
+  createTwoFactorProof,
   getOrCreatePhoneUser,
   hasPermission,
+  isOwnerEmail,
   optionalAuth,
   requireAdmin,
   requireAuth,
+  STAFF_ROLES,
   type AuthRequest,
 } from './src/middleware/auth.ts';
 import { checkPinServiceability, createDelhiveryShipment, delhiveryBookingEnabled, delhiveryConfigured } from './src/lib/logistics.ts';
@@ -71,6 +74,9 @@ import {
   reserveStock,
   shipmentPatch,
   UserFacingError,
+  awaitsPayment,
+  countsAsSale,
+  reopenOrder,
 } from './src/lib/orders.ts';
 import {
   emailConfigured,
@@ -81,8 +87,30 @@ import {
   notifyShop,
   sendEmail,
 } from './src/lib/notify.ts';
+import {
+  beginTwoFactorSetup,
+  disableTwoFactor,
+  enableTwoFactor,
+  OWNER_SUBJECT,
+  renewRecoveryCodes,
+  resetTwoFactor,
+  staffSubject,
+  twoFactorStatus,
+  twoFactorSubjects,
+  useTwoFactorCode,
+} from './src/lib/two-factor.ts';
+import {
+  backupError,
+  backupFolder,
+  backupIfDue,
+  backupPath,
+  createBackup,
+  listBackups,
+  restoreBackup,
+  uploadPath,
+} from './src/lib/backup.ts';
 import { isTestMode } from './src/lib/runtime.ts';
-import { validateGstin } from './src/utils/format.ts';
+import { unitPrice, validateGstin } from './src/utils/format.ts';
 import type { ProductVariant } from './src/types.ts';
 import { canonicalState, computeOrderGst } from './src/utils/gst.ts';
 import { normalizeIndianPhone, sendOtpSms, smsConfigured } from './src/lib/sms.ts';
@@ -447,6 +475,7 @@ async function startServer() {
       ]);
       const brandMap = new Map(allBrands.map((b) => [b.id, b.name]));
       const items = allProds
+        .filter((p) => p.sellingPriceInr > 0) // Google refuses products without a price
         .map(
           (p) => `<item>
   <g:id>${escapeXml(p.sku)}</g:id>
@@ -635,7 +664,10 @@ async function startServer() {
         const prod = prodRows[0];
         catalog.set(prod.id, prod);
         const variant = pickVariant(prod, reqItem.variantId);
-        const unitInclusivePrice = Math.max(1, prod.sellingPriceInr + (variant?.priceDeltaInr ?? 0));
+        const unitInclusivePrice = unitPrice(prod, variant);
+        if (unitInclusivePrice === null) {
+          throw new UserFacingError(`${prod.name} is sold on quotation only. Remove it from the cart and ask us for a price.`);
+        }
         grossTotalInr += unitInclusivePrice * reqItem.qty;
         totalWeightKg += (prod.weightKg || 10) * reqItem.qty;
         dbItems.push({
@@ -1361,9 +1393,12 @@ async function startServer() {
       const envPasscode = (process.env['ADMIN_PASSCODE'] || '').trim();
       const credRow = await db.select().from(siteSettings).where(eq(siteSettings.key, 'admin_credential')).limit(1);
       const hasClaimedPasscode = Boolean(credRow[0]?.value?.['hash']);
-      const isSignedInAdmin = Boolean(req.authCtx && ['admin', 'manager', 'staff'].includes(req.authCtx.role));
+      const isSignedInAdmin = Boolean(req.authCtx && STAFF_ROLES.includes(req.authCtx.role));
+      const subject = req.authCtx?.twoFactorSubject;
       res.json({
         isAdmin: isSignedInAdmin,
+        twoFactorRequired: Boolean(req.authCtx?.twoFactorPending),
+        twoFactorEnabled: Boolean(subject && (await twoFactorStatus(subject)).enabledAt),
         role: req.authCtx?.role ?? null,
         email: req.authCtx?.email ?? null,
         envConfigured: envPasscode.length > 0,
@@ -1409,6 +1444,13 @@ async function startServer() {
     }
   });
 
+  /** The passcode was right. The token opens nothing until the second step is done too, if that is on. */
+  const sendAdminSession = async (res: Response) => {
+    const { enabledAt } = await twoFactorStatus(OWNER_SUBJECT);
+    const token = createAdminSessionToken('admin@indfirstchoice.in');
+    res.json({ token, role: 'admin', twoFactorRequired: Boolean(enabledAt) });
+  };
+
   app.post('/api/admin/login', rateLimit(15, 60_000), async (req, res) => {
     try {
       const passcode = String(req.body?.passcode || '');
@@ -1424,8 +1466,7 @@ async function startServer() {
           res.status(401).json({ error: 'Invalid admin passcode.' });
           return;
         }
-        const token = createAdminSessionToken('admin@indfirstchoice.in');
-        res.json({ token, role: 'admin' });
+        await sendAdminSession(res);
         return;
       }
 
@@ -1440,13 +1481,177 @@ async function startServer() {
         res.status(401).json({ error: 'Invalid admin passcode.' });
         return;
       }
-      const token = createAdminSessionToken('admin@indfirstchoice.in');
-      res.json({ token, role: 'admin' });
+      await sendAdminSession(res);
     } catch (err) {
       console.error('Admin login error:', err);
       res.status(500).json({ error: 'Admin login failed.' });
     }
   });
+
+  // ==================== 2-STEP LOGIN (AUTHENTICATOR APP) ====================
+  const codeFrom = (req: Request) => z.string().trim().min(6).max(40).catch('').parse(req.body?.code);
+
+  app.post('/api/admin/2fa/verify', rateLimit(15, 60_000), optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx;
+      if (!ctx?.twoFactorPending || !ctx.twoFactorSubject) {
+        res.status(401).json({ error: 'Please sign in again.' });
+        return;
+      }
+      const { usedRecovery, recoveryLeft, enabledAt } = await useTwoFactorCode(ctx.twoFactorSubject, codeFrom(req));
+      if (usedRecovery) {
+        await logAudit(ctx.email || ctx.uid, 'USE_RECOVERY_CODE', 'auth', ctx.twoFactorSubject, `${recoveryLeft} recovery codes left`);
+      }
+      res.json({ proof: createTwoFactorProof(ctx.twoFactorSubject, enabledAt), usedRecovery, recoveryLeft });
+    } catch (err) {
+      sendError(res, err, 'Unable to check the code. Please try again.');
+    }
+  });
+
+  app.get('/api/admin/2fa', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx!;
+      const status = await twoFactorStatus(ctx.twoFactorSubject!);
+      let staff: Array<{ id: number; name: string; role: string; enabled: boolean }> = [];
+      if (ctx.role === 'admin') {
+        const [people, subjects] = await Promise.all([
+          db.select().from(users).where(inArray(users.role, [...STAFF_ROLES])).orderBy(users.fullName),
+          twoFactorSubjects(),
+        ]);
+        staff = people
+          .filter((u) => !isOwnerEmail(u.email))
+          .map((u) => ({
+            id: u.id,
+            name: u.fullName || u.email || u.phone,
+            role: u.role,
+            enabled: subjects.has(staffSubject(u.uid)),
+          }));
+      }
+      res.json({ enabled: Boolean(status.enabledAt), recoveryLeft: status.recoveryLeft, staff });
+    } catch (err) {
+      sendError(res, err, 'Unable to load 2-step login.');
+    }
+  });
+
+  app.post('/api/admin/2fa/setup', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx!;
+      const account = ctx.twoFactorSubject === OWNER_SUBJECT ? 'Admin' : ctx.email || ctx.phone || 'Staff';
+      res.json(await beginTwoFactorSetup(ctx.twoFactorSubject!, account));
+    } catch (err) {
+      sendError(res, err, 'Unable to start the setup. Please try again.');
+    }
+  });
+
+  app.post('/api/admin/2fa/enable', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx!;
+      const { codes, enabledAt } = await enableTwoFactor(ctx.twoFactorSubject!, codeFrom(req));
+      await logAudit(ctx.email || ctx.uid, 'ENABLE_2FA', 'auth', ctx.twoFactorSubject, '2-step login turned on');
+      res.json({ recoveryCodes: codes, proof: createTwoFactorProof(ctx.twoFactorSubject!, enabledAt) });
+    } catch (err) {
+      sendError(res, err, 'Unable to turn on 2-step login. Please try again.');
+    }
+  });
+
+  app.post('/api/admin/2fa/recovery-codes', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx!;
+      const codes = await renewRecoveryCodes(ctx.twoFactorSubject!, codeFrom(req));
+      await logAudit(ctx.email || ctx.uid, 'RENEW_RECOVERY_CODES', 'auth', ctx.twoFactorSubject, 'New recovery codes made');
+      res.json({ recoveryCodes: codes });
+    } catch (err) {
+      sendError(res, err, 'Unable to make new recovery codes. Please try again.');
+    }
+  });
+
+  app.post('/api/admin/2fa/disable', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const ctx = req.authCtx!;
+      await disableTwoFactor(ctx.twoFactorSubject!, codeFrom(req));
+      await logAudit(ctx.email || ctx.uid, 'DISABLE_2FA', 'auth', ctx.twoFactorSubject, '2-step login turned off');
+      res.json({ enabled: false });
+    } catch (err) {
+      sendError(res, err, 'Unable to turn off 2-step login. Please try again.');
+    }
+  });
+
+  // For a staff member who lost their phone. The owner's own entry can't be reset from here.
+  app.post('/api/admin/2fa/reset/:id', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      if (req.authCtx!.role !== 'admin') throw new UserFacingError('Only Admin accounts can reset 2-step login.', 403);
+      const id = z.coerce.number().int().positive().catch(0).parse(req.params['id']);
+      const [person] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+      if (!person || isOwnerEmail(person.email)) throw new UserFacingError('User not found.', 404);
+      await resetTwoFactor(staffSubject(person.uid));
+      await logAudit(req.authCtx!.email, 'RESET_2FA', 'user', String(id), `2-step login reset for ${person.fullName || person.email || person.phone}`);
+      res.json({ reset: true });
+    } catch (err) {
+      sendError(res, err, 'Unable to reset 2-step login.');
+    }
+  });
+
+  // ==================== DATABASE BACKUP (full admins only, see mayUseAdminRoute) ====================
+  app.get('/api/admin/backups', requireAdmin, (_req, res) => {
+    try {
+      res.json({ folder: backupFolder(), problem: backupError(), files: listBackups() });
+    } catch (err) {
+      sendError(res, err, 'Unable to read the backup folder.');
+    }
+  });
+
+  app.post('/api/admin/backups', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const file = await createBackup('manual');
+      await logAudit(req.authCtx!.email, 'CREATE_BACKUP', 'backup', file.name);
+      res.status(201).json({ file });
+    } catch (err) {
+      sendError(res, err, 'The backup could not be made. Check that the disk is not full.');
+    }
+  });
+
+  app.get('/api/admin/backups/:name', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const file = backupPath(req.params['name'] || '');
+      await logAudit(req.authCtx!.email, 'DOWNLOAD_BACKUP', 'backup', path.basename(file));
+      res.download(file, path.basename(file), { dotfiles: 'allow' });
+    } catch (err) {
+      sendError(res, err, 'Unable to download the backup.');
+    }
+  });
+
+  const restoreAndLog = async (req: AuthRequest, res: Response, file: string, label: string) => {
+    const { from, safetyCopy } = await restoreBackup(file);
+    await logAudit(req.authCtx!.email, 'RESTORE_BACKUP', 'backup', label, `Data of ${from} restored. Previous data is in ${safetyCopy.name}`);
+    res.json({ from, safetyCopy });
+  };
+
+  app.post('/api/admin/backups/:name/restore', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const file = backupPath(req.params['name'] || '');
+      await restoreAndLog(req, res, file, path.basename(file));
+    } catch (err) {
+      sendError(res, err, 'The backup could not be restored. Your data was not changed.');
+    }
+  });
+
+  app.post(
+    '/api/admin/backups/upload-restore',
+    requireAdmin,
+    express.raw({ type: 'application/gzip', limit: '500mb' }),
+    async (req: AuthRequest, res) => {
+      const file = uploadPath();
+      try {
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new UserFacingError('Choose a backup file first.');
+        await fs.promises.writeFile(file, req.body, { mode: 0o600 });
+        await restoreAndLog(req, res, file, 'uploaded file');
+      } catch (err) {
+        sendError(res, err, 'The backup could not be restored. Your data was not changed.');
+      } finally {
+        await fs.promises.rm(file, { force: true });
+      }
+    },
+  );
 
   // ==================== ADMIN PANEL API ROUTES ====================
   app.get('/api/admin/dashboard', requireAdmin, async (req: AuthRequest, res) => {
@@ -1487,6 +1692,7 @@ async function startServer() {
       const purchaseByProductId = new Map(allProducts.map((p) => [p.id, p.purchasePriceInr]));
       let totalRevenue = 0;
       let totalCost = 0;
+      let awaitingPaymentAmount = 0;
       let pendingOrders = 0;
       let deliveredOrders = 0;
       let returnOrders = 0;
@@ -1495,7 +1701,8 @@ async function startServer() {
       let codSettledAmount = 0;
 
       for (const ord of allOrders) {
-        if (ord.orderStatus !== 'cancelled') {
+        if (awaitsPayment(ord)) awaitingPaymentAmount += ord.totalInr;
+        if (countsAsSale(ord)) {
           totalRevenue += ord.totalInr;
           for (const item of ord.items) {
             const cost = purchaseByProductId.get(item.productId) || Math.round(item.unitPriceInr * 0.72);
@@ -1526,13 +1733,14 @@ async function startServer() {
       res.json({
         kpis: {
           totalSales: seesOrders
-            ? allOrders.filter((o) => o.orderStatus !== 'cancelled').reduce((s, o) => s + o.items.reduce((a, b) => a + b.qty, 0), 0)
+            ? allOrders.filter(countsAsSale).reduce((s, o) => s + o.items.reduce((a, b) => a + b.qty, 0), 0)
             : 0,
           totalOrders: seesOrders ? allOrders.length : 0,
           pendingOrders: seesOrders ? pendingOrders : 0,
           deliveredOrders: seesOrders ? deliveredOrders : 0,
           returnOrders: seesOrders ? returnOrders : 0,
           totalRevenue: seesOrders ? totalRevenue : 0,
+          awaitingPaymentAmount: seesOrders ? awaitingPaymentAmount : 0,
           grossProfit: seesOrders && seesCost ? Math.max(0, totalRevenue - totalCost) : 0,
           lowStockCount: lowStockProducts.length,
           paidOnlineRevenue: seesOrders ? paidOnlineRevenue : 0,
@@ -1561,6 +1769,7 @@ async function startServer() {
           paymentMode: paymentMode(),
           testMode: isTestMode(),
         },
+        backupProblem: req.authCtx!.role === 'admin' ? backupError() : '',
       });
     } catch (err) {
       console.error('Admin dashboard error:', err);
@@ -1877,7 +2086,7 @@ async function startServer() {
           if (rec['description']) patch.description = rec['description'];
           if (parsedImages.length > 0) patch.images = parsedImages;
           if (mrpNum !== null && mrpNum > 0) patch.mrpInr = mrpNum;
-          if (sellingNum !== null && sellingNum > 0) patch.sellingPriceInr = sellingNum;
+          if (sellingNum !== null && sellingNum >= 0) patch.sellingPriceInr = sellingNum;
           if (purchaseNum !== null && purchaseNum >= 0) patch.purchasePriceInr = purchaseNum;
           if (gstNum !== null && gstNum >= 0 && gstNum <= 28) patch.gstRate = gstNum;
           if (rec['hsncode']) patch.hsnCode = rec['hsncode'];
@@ -1896,7 +2105,8 @@ async function startServer() {
           const slugBase = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'product';
           const skuSlug = sku.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
           const slug = `${slugBase}-${skuSlug}`;
-          const finalSelling = sellingNum !== null && sellingNum > 0 ? sellingNum : mrpNum !== null && mrpNum > 0 ? mrpNum : 4500;
+          // No price at all means "Price on request", never a made-up price.
+          const finalSelling = sellingNum !== null && sellingNum >= 0 ? sellingNum : Math.max(0, mrpNum ?? 0);
           const finalMrp = mrpNum !== null && mrpNum > 0 ? Math.max(mrpNum, finalSelling) : finalSelling;
           const defaultImages = cat?.imageUrl ? [cat.imageUrl] : [];
 
@@ -2213,9 +2423,9 @@ async function startServer() {
       }
       const variant = pickVariant(prod, reqItem.variantId);
       assertInStock(prod, variant, { ...reqItem, name: prod.name, variantLabel: variant?.label || 'Standard' });
-      const catalogueUnitPrice = Math.max(1, prod.sellingPriceInr + (variant?.priceDeltaInr || 0));
       const hasCustom = typeof reqItem.customUnitPriceInr === 'number' && Number.isFinite(reqItem.customUnitPriceInr) && reqItem.customUnitPriceInr > 0;
-      const unitPriceInr = hasCustom ? Math.round(reqItem.customUnitPriceInr!) : catalogueUnitPrice;
+      const unitPriceInr = hasCustom ? Math.round(reqItem.customUnitPriceInr!) : unitPrice(prod, variant);
+      if (!unitPriceInr) throw new UserFacingError(`${prod.name} has no price. Type the agreed price for it.`);
       const lineTotal = unitPriceInr * reqItem.qty;
 
       grossTotalInr += lineTotal;
@@ -2503,7 +2713,7 @@ async function startServer() {
 
         if (orderStatus && orderStatus !== ord.orderStatus) {
           if (ord.orderStatus === 'cancelled') {
-            throw new UserFacingError('A cancelled order cannot be reopened. Create a new order instead.', 409);
+            throw new UserFacingError('This order is cancelled. Reopen it first.', 409);
           }
           if (orderStatus === 'cancelled') {
             if (SENT_STATUSES.includes(ord.orderStatus)) {
@@ -2569,6 +2779,16 @@ async function startServer() {
       res.json({ order: after });
     } catch (err) {
       sendError(res, err, 'Unable to update order.');
+    }
+  });
+
+  app.post('/api/admin/orders/:id/reopen', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const order = await db.transaction(async (tx) => reopenOrder(tx, await lockOrder(tx, Number(req.params['id']))));
+      await logAudit(req.authCtx!.email, 'REOPEN_ORDER', 'order', order.orderNumber, `Payment: ${order.paymentStatus}`);
+      res.json({ order });
+    } catch (err) {
+      sendError(res, err, 'Unable to reopen this order.');
     }
   });
 
@@ -3577,7 +3797,7 @@ async function startServer() {
             category: catRow?.name || 'Industrial Machinery',
             brand: { '@type': 'Brand', name: brandRow?.name || 'IND First Choice' },
             image: absImages.length > 0 ? absImages : [image],
-            offers: {
+            ...(p.sellingPriceInr > 0 ? { offers: {
               '@type': 'Offer',
               url: `${base}${reqPath}`,
               priceCurrency: 'INR',
@@ -3586,7 +3806,7 @@ async function startServer() {
               itemCondition: 'https://schema.org/NewCondition',
               availability: p.stockAvailable > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
               seller: { '@type': 'Organization', name: 'IND First Choice' },
-            },
+            } } : {}),
           };
           if (approvedRevs.length > 0) {
             const avg = approvedRevs.reduce((s, r) => s + r.rating, 0) / approvedRevs.length;
@@ -3757,6 +3977,16 @@ async function startServer() {
       }
     });
   }
+
+  if (process.env['ADMIN_2FA_RESET'] === 'true') {
+    const removed = await resetTwoFactor(OWNER_SUBJECT);
+    if (removed) await logAudit('server', 'RESET_2FA', 'auth', OWNER_SUBJECT, 'Reset with ADMIN_2FA_RESET at startup');
+    console.warn('ADMIN_2FA_RESET is on: the owner signs in without 2-step login. Remove it and set up 2-step login again.');
+  }
+
+  const runBackup = () => backupIfDue().catch((err) => console.error('Automatic backup failed:', err));
+  await runBackup(); // before the one-time data changes of a new version
+  setInterval(runBackup, 30 * 60_000).unref();
 
   try {
     await ensureSeeded();
