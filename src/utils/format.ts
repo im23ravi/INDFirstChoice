@@ -2,6 +2,21 @@ export function formatINR(amount: number): string {
   return `₹${Math.round(amount).toLocaleString('en-IN')}`;
 }
 
+/** A product's price for one unit, or null when it has none (price 0) and is sold by quotation only. */
+export function unitPrice(
+  product: { sellingPriceInr: number },
+  variant?: { priceDeltaInr: number } | null,
+): number | null {
+  // Variant prices are stored as a difference from the product price, so without that price they mean nothing.
+  if (!(product.sellingPriceInr > 0)) return null;
+  const price = product.sellingPriceInr + (variant?.priceDeltaInr ?? 0);
+  return price > 0 ? price : null;
+}
+
+export function priceLabel(price: number | null): string {
+  return price !== null && price > 0 ? formatINR(price) : 'Price on request';
+}
+
 export function calcDiscountPercent(mrp: number, selling: number): number {
   if (!mrp || mrp <= selling) return 0;
   return Math.round(((mrp - selling) / mrp) * 100);

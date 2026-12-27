@@ -71,6 +71,9 @@ import {
   reserveStock,
   shipmentPatch,
   UserFacingError,
+  awaitsPayment,
+  countsAsSale,
+  reopenOrder,
 } from './src/lib/orders.ts';
 import {
   emailConfigured,
@@ -82,7 +85,7 @@ import {
   sendEmail,
 } from './src/lib/notify.ts';
 import { isTestMode } from './src/lib/runtime.ts';
-import { validateGstin } from './src/utils/format.ts';
+import { unitPrice, validateGstin } from './src/utils/format.ts';
 import type { ProductVariant } from './src/types.ts';
 import { canonicalState, computeOrderGst } from './src/utils/gst.ts';
 import { normalizeIndianPhone, sendOtpSms, smsConfigured } from './src/lib/sms.ts';
@@ -447,6 +450,7 @@ async function startServer() {
       ]);
       const brandMap = new Map(allBrands.map((b) => [b.id, b.name]));
       const items = allProds
+        .filter((p) => p.sellingPriceInr > 0) // Google refuses products without a price
         .map(
           (p) => `<item>
   <g:id>${escapeXml(p.sku)}</g:id>
@@ -635,7 +639,10 @@ async function startServer() {
         const prod = prodRows[0];
         catalog.set(prod.id, prod);
         const variant = pickVariant(prod, reqItem.variantId);
-        const unitInclusivePrice = Math.max(1, prod.sellingPriceInr + (variant?.priceDeltaInr ?? 0));
+        const unitInclusivePrice = unitPrice(prod, variant);
+        if (unitInclusivePrice === null) {
+          throw new UserFacingError(`${prod.name} is sold on quotation only. Remove it from the cart and ask us for a price.`);
+        }
         grossTotalInr += unitInclusivePrice * reqItem.qty;
         totalWeightKg += (prod.weightKg || 10) * reqItem.qty;
         dbItems.push({
@@ -1487,6 +1494,7 @@ async function startServer() {
       const purchaseByProductId = new Map(allProducts.map((p) => [p.id, p.purchasePriceInr]));
       let totalRevenue = 0;
       let totalCost = 0;
+      let awaitingPaymentAmount = 0;
       let pendingOrders = 0;
       let deliveredOrders = 0;
       let returnOrders = 0;
@@ -1495,7 +1503,8 @@ async function startServer() {
       let codSettledAmount = 0;
 
       for (const ord of allOrders) {
-        if (ord.orderStatus !== 'cancelled') {
+        if (awaitsPayment(ord)) awaitingPaymentAmount += ord.totalInr;
+        if (countsAsSale(ord)) {
           totalRevenue += ord.totalInr;
           for (const item of ord.items) {
             const cost = purchaseByProductId.get(item.productId) || Math.round(item.unitPriceInr * 0.72);
@@ -1526,13 +1535,14 @@ async function startServer() {
       res.json({
         kpis: {
           totalSales: seesOrders
-            ? allOrders.filter((o) => o.orderStatus !== 'cancelled').reduce((s, o) => s + o.items.reduce((a, b) => a + b.qty, 0), 0)
+            ? allOrders.filter(countsAsSale).reduce((s, o) => s + o.items.reduce((a, b) => a + b.qty, 0), 0)
             : 0,
           totalOrders: seesOrders ? allOrders.length : 0,
           pendingOrders: seesOrders ? pendingOrders : 0,
           deliveredOrders: seesOrders ? deliveredOrders : 0,
           returnOrders: seesOrders ? returnOrders : 0,
           totalRevenue: seesOrders ? totalRevenue : 0,
+          awaitingPaymentAmount: seesOrders ? awaitingPaymentAmount : 0,
           grossProfit: seesOrders && seesCost ? Math.max(0, totalRevenue - totalCost) : 0,
           lowStockCount: lowStockProducts.length,
           paidOnlineRevenue: seesOrders ? paidOnlineRevenue : 0,
@@ -1877,7 +1887,7 @@ async function startServer() {
           if (rec['description']) patch.description = rec['description'];
           if (parsedImages.length > 0) patch.images = parsedImages;
           if (mrpNum !== null && mrpNum > 0) patch.mrpInr = mrpNum;
-          if (sellingNum !== null && sellingNum > 0) patch.sellingPriceInr = sellingNum;
+          if (sellingNum !== null && sellingNum >= 0) patch.sellingPriceInr = sellingNum;
           if (purchaseNum !== null && purchaseNum >= 0) patch.purchasePriceInr = purchaseNum;
           if (gstNum !== null && gstNum >= 0 && gstNum <= 28) patch.gstRate = gstNum;
           if (rec['hsncode']) patch.hsnCode = rec['hsncode'];
@@ -1896,7 +1906,8 @@ async function startServer() {
           const slugBase = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'product';
           const skuSlug = sku.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
           const slug = `${slugBase}-${skuSlug}`;
-          const finalSelling = sellingNum !== null && sellingNum > 0 ? sellingNum : mrpNum !== null && mrpNum > 0 ? mrpNum : 4500;
+          // No price at all means "Price on request", never a made-up price.
+          const finalSelling = sellingNum !== null && sellingNum >= 0 ? sellingNum : Math.max(0, mrpNum ?? 0);
           const finalMrp = mrpNum !== null && mrpNum > 0 ? Math.max(mrpNum, finalSelling) : finalSelling;
           const defaultImages = cat?.imageUrl ? [cat.imageUrl] : [];
 
@@ -2213,9 +2224,9 @@ async function startServer() {
       }
       const variant = pickVariant(prod, reqItem.variantId);
       assertInStock(prod, variant, { ...reqItem, name: prod.name, variantLabel: variant?.label || 'Standard' });
-      const catalogueUnitPrice = Math.max(1, prod.sellingPriceInr + (variant?.priceDeltaInr || 0));
       const hasCustom = typeof reqItem.customUnitPriceInr === 'number' && Number.isFinite(reqItem.customUnitPriceInr) && reqItem.customUnitPriceInr > 0;
-      const unitPriceInr = hasCustom ? Math.round(reqItem.customUnitPriceInr!) : catalogueUnitPrice;
+      const unitPriceInr = hasCustom ? Math.round(reqItem.customUnitPriceInr!) : unitPrice(prod, variant);
+      if (!unitPriceInr) throw new UserFacingError(`${prod.name} has no price. Type the agreed price for it.`);
       const lineTotal = unitPriceInr * reqItem.qty;
 
       grossTotalInr += lineTotal;
@@ -2503,7 +2514,7 @@ async function startServer() {
 
         if (orderStatus && orderStatus !== ord.orderStatus) {
           if (ord.orderStatus === 'cancelled') {
-            throw new UserFacingError('A cancelled order cannot be reopened. Create a new order instead.', 409);
+            throw new UserFacingError('This order is cancelled. Reopen it first.', 409);
           }
           if (orderStatus === 'cancelled') {
             if (SENT_STATUSES.includes(ord.orderStatus)) {
@@ -2569,6 +2580,16 @@ async function startServer() {
       res.json({ order: after });
     } catch (err) {
       sendError(res, err, 'Unable to update order.');
+    }
+  });
+
+  app.post('/api/admin/orders/:id/reopen', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const order = await db.transaction(async (tx) => reopenOrder(tx, await lockOrder(tx, Number(req.params['id']))));
+      await logAudit(req.authCtx!.email, 'REOPEN_ORDER', 'order', order.orderNumber, `Payment: ${order.paymentStatus}`);
+      res.json({ order });
+    } catch (err) {
+      sendError(res, err, 'Unable to reopen this order.');
     }
   });
 
@@ -3577,7 +3598,7 @@ async function startServer() {
             category: catRow?.name || 'Industrial Machinery',
             brand: { '@type': 'Brand', name: brandRow?.name || 'IND First Choice' },
             image: absImages.length > 0 ? absImages : [image],
-            offers: {
+            ...(p.sellingPriceInr > 0 ? { offers: {
               '@type': 'Offer',
               url: `${base}${reqPath}`,
               priceCurrency: 'INR',
@@ -3586,7 +3607,7 @@ async function startServer() {
               itemCondition: 'https://schema.org/NewCondition',
               availability: p.stockAvailable > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
               seller: { '@type': 'Organization', name: 'IND First Choice' },
-            },
+            } } : {}),
           };
           if (approvedRevs.length > 0) {
             const avg = approvedRevs.reduce((s, r) => s + r.rating, 0) / approvedRevs.length;

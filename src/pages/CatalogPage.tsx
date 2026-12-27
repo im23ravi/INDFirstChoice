@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Brand, Category, Product, ViewRoute } from '../types.ts';
-import { formatINR } from '../utils/format.ts';
+import { priceLabel } from '../utils/format.ts';
 import { ProductCard } from '../components/ProductCard.tsx';
 
 interface CatalogPageProps {
@@ -122,7 +122,7 @@ export function CatalogPage({
         return true;
       })
       .sort((a, b) => {
-        if (sortBy === 'price_asc') return a.sellingPriceInr - b.sellingPriceInr;
+        if (sortBy === 'price_asc') return (a.sellingPriceInr || Infinity) - (b.sellingPriceInr || Infinity) || 0;
         if (sortBy === 'price_desc') return b.sellingPriceInr - a.sellingPriceInr;
         if (sortBy === 'newest') return Number(b.isNewArrival) - Number(a.isNewArrival) || b.id - a.id;
         return Number(b.isBestSeller) - Number(a.isBestSeller) || a.id - b.id;
@@ -671,7 +671,7 @@ export function CatalogPage({
                   </tr>
                   <tr>
                     <td className="p-3 font-semibold text-neutral-500">Price</td>
-                    {compareProducts.map((p) => <td key={p.id} className="p-3 font-mono font-bold">{formatINR(p.sellingPriceInr)}</td>)}
+                    {compareProducts.map((p) => <td key={p.id} className="p-3 font-mono font-bold">{priceLabel(p.sellingPriceInr)}</td>)}
                   </tr>
                   <tr>
                     <td className="p-3 font-semibold text-neutral-500">Capacity</td>
