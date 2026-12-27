@@ -2,6 +2,11 @@ import { type ChangeEvent, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  Bell,
+  Menu,
+  TicketPercent,
+  PackagePlus,
+  Handshake,
   Boxes,
   CheckCircle2,
   ChevronDown,
@@ -123,6 +128,8 @@ interface AdminPageProps {
   onOpenDoc: (type: 'invoice' | 'packing_slip' | 'shipping_label' | 'quotation' | 'challan', order?: Order, quotation?: Quotation) => void;
   onRefreshStorefront: () => void;
   onSignInGoogle: () => Promise<boolean>;
+  onViewStore: () => void;
+  onSignOut: () => void;
 }
 
 type StaffPermission = 'products' | 'categories' | 'orders' | 'inventory' | 'quotations' | 'marketing' | 'customers' | 'support' | 'settings';
@@ -193,7 +200,7 @@ const SECTION_PERMISSION: Partial<Record<AdminSection, StaffPermission>> = {
   audit_logs: 'settings',
 };
 
-export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: AdminPageProps) {
+export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onViewStore, onSignOut }: AdminPageProps) {
   const [authStatus, setAuthStatus] = useState<{
     checked: boolean;
     isAdmin: boolean;
@@ -218,6 +225,10 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [focusOrderId, setFocusOrderId] = useState<number | null>(null);
 
   // Product Form & Edit State
   const [showAddProduct, setShowAddProduct] = useState(false);
@@ -557,6 +568,9 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
               >
                 Sign In with Google
               </button>
+              <button type="button" onClick={onViewStore} className="pt-1 text-xs font-semibold underline underline-offset-2 cursor-pointer">
+                Back to store
+              </button>
             </div>
           </div>
         </div>
@@ -879,7 +893,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
         { id: 'manual_orders', label: 'Manual Orders', icon: ClipboardPlus },
         { id: 'products', label: 'Products', icon: Package },
         { id: 'inventory', label: 'Inventory', icon: Boxes },
-        { id: 'quotations', label: 'Wholesale Enquiries', icon: FileSpreadsheet },
+        { id: 'quotations', label: 'Wholesale Enquiries', icon: Handshake },
       ],
     },
     {
@@ -914,7 +928,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
       key: 'marketing',
       title: 'MARKETING & CONTENT',
       items: [
-        { id: 'marketing', label: 'Coupons, Banners & CMS', icon: MessageSquare },
+        { id: 'marketing', label: 'Coupons, Banners & CMS', icon: TicketPercent },
         { id: 'seo', label: 'SEO & Indexing', icon: Globe },
       ],
     },
@@ -940,83 +954,243 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
 
   const selectSection = (id: AdminSection, groupKey?: string) => {
     setSection(id);
+    setFocusOrderId(null);
+    setMenuOpen(false);
+    window.scrollTo({ top: 0 });
     if (groupKey) {
       setOpenGroups((prev) => ({ ...prev, [groupKey]: true }));
     }
   };
 
+  // A new order that is still unpaid is not work yet: it is cancelled by itself if the payment never comes
+  const newOrders = (data?.orders || []).filter(
+    (o) =>
+      o.orderStatus === 'confirmed' ||
+      (o.orderStatus === 'new' && !['pending', 'failed', 'cod_advance_pending'].includes(o.paymentStatus)),
+  );
+  const toDispatch = (data?.orders || [])
+    .filter((o) => ['confirmed', 'packing', 'ready_to_dispatch'].includes(o.orderStatus))
+    .reverse();
+  const onTheWay = (data?.orders || []).filter((o) => ['shipped', 'in_transit'].includes(o.orderStatus));
+  const returnsOpen = (data?.orders || []).filter((o) => o.orderStatus === 'return_requested').length;
+  const openEnquiries = (data?.quotations || []).filter((q) => q.status === 'requested').length;
+  const openTickets = (data?.tickets || []).filter((t) => t.status === 'open').length;
+  const lowStock = (data?.products || [])
+    .filter((p) => p.isActive && p.stockAvailable <= p.lowStockThreshold)
+    .sort((x, y) => x.stockAvailable - y.stockAvailable);
+  const alerts = (
+    [
+      ['Orders to process', newOrders.length, 'orders'],
+      ['Return requests', returnsOpen, 'returns'],
+      ['Wholesale enquiries', openEnquiries, 'quotations'],
+      ['Support tickets', openTickets, 'tickets'],
+      ['Low stock products', lowStock.length, 'inventory'],
+    ] as Array<[string, number, AdminSection]>
+  ).filter(([, count, target]) => count > 0 && canSee(target));
+  const alertCount = alerts.reduce((sum, [, count]) => sum + count, 0);
+
+  const needle = searchText.trim().toLowerCase();
+  const needleDigits = /^[\d\s+()-]+$/.test(needle) ? needle.replace(/\D/g, '') : '';
+  const searchActive = needle.length >= 2;
+  const orderHits = searchActive
+    ? (data?.orders || [])
+        .filter(
+          (o) =>
+            [o.orderNumber, o.customerName, o.companyName, o.awbNumber].some((v) => (v || '').toLowerCase().includes(needle)) ||
+            (needleDigits.length >= 4 && o.customerPhone.replace(/\D/g, '').includes(needleDigits)),
+        )
+        .slice(0, 6)
+    : [];
+  const productHits =
+    searchActive && canSee('products')
+      ? (data?.products || [])
+          .filter((p) => [p.name, p.sku, p.modelNumber].some((v) => v.toLowerCase().includes(needle)))
+          .slice(0, 6)
+      : [];
+
+  const openOrder = (ord: Order) => {
+    selectSection('orders', 'daily');
+    setOrderStatusFilter('all');
+    setFocusOrderId(ord.id);
+    setSearchText('');
+  };
+
+  const openProduct = (p: Product) => {
+    selectSection('products', 'daily');
+    setEditingProduct(p);
+    setShowAddProduct(false);
+    setShowBulkCsv(false);
+    setEditProdImgUrl('');
+    setEditProdVar({ label: '', skuSuffix: '', capacity: '', motorPower: '', priceInr: p.sellingPriceInr, stock: 10 });
+    setSearchText('');
+  };
+
   const filteredOrders =
-    data?.orders.filter((o) => orderStatusFilter === 'all' || o.orderStatus === orderStatusFilter) || [];
+    data?.orders.filter((o) =>
+      focusOrderId !== null ? o.id === focusOrderId : orderStatusFilter === 'all' || o.orderStatus === orderStatusFilter,
+    ) || [];
 
   return (
-    <div className="bg-[#F5F6F8] min-h-screen">
-      {/* Admin Top Bar */}
-      <div className="bg-[#101419] text-white border-b border-neutral-800 px-4 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <ShieldCheck className="h-5 w-5 text-[#FFC107]" />
-          <div>
-            <div className="text-sm font-extrabold">IND First Choice Operations &amp; Admin Console</div>
-            <div className="text-[11px] text-neutral-400">Signed in: {authStatus.email}</div>
-          </div>
+    <div className="min-h-screen bg-[#F4F3EF] lg:pl-[268px] print:pl-0">
+      {/* Full-height dark sidebar */}
+      <aside
+        className={`no-print fixed inset-y-0 left-0 z-40 flex w-[268px] flex-col bg-[#101419] text-neutral-200 transition-transform lg:translate-x-0 ${
+          menuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="flex h-[62px] shrink-0 items-center gap-3 border-b border-white/10 px-4">
+          <span className="rounded-md bg-white px-1.5 py-1">
+            <img src="/assets/logos/ind-first-choice-logo-header.jpg" alt="IND First Choice" className="h-8 w-auto" />
+          </span>
+          <span className="text-lg font-extrabold text-white">Admin</span>
         </div>
-        {toast && (
-          <div className="rounded-lg bg-[#FFC107] px-4 py-1.5 text-xs font-extrabold text-[#101419]">
-            {toast}
-          </div>
-        )}
-      </div>
+        <nav className="flex-1 overflow-y-auto px-3 py-3 [scrollbar-color:#4b5563_transparent] [scrollbar-width:thin]">
+          {visibleNavGroups.map((group, gi) => {
+            const isOpen = openGroups[group.key] ?? true;
+            return (
+              <div key={group.key} className={gi === 1 ? 'mt-3 border-t border-white/10 pt-4' : gi > 1 ? 'pt-4' : ''}>
+                <button
+                  type="button"
+                  onClick={() => setOpenGroups((prev) => ({ ...prev, [group.key]: !isOpen }))}
+                  className="flex w-full items-center justify-between px-2.5 pb-1.5 text-[11.5px] font-bold tracking-[0.07em] text-neutral-400 hover:text-white cursor-pointer"
+                >
+                  <span>{group.title}</span>
+                  {isOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                </button>
+                {isOpen &&
+                  group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = section === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => selectSection(item.id, group.key)}
+                        className={`flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-[14.5px] transition cursor-pointer ${
+                          active ? 'bg-[#FFC107] font-bold text-[#101419]' : 'font-medium text-neutral-200 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        <Icon className="h-[17px] w-[17px] shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+              </div>
+            );
+          })}
+        </nav>
+        <div className="flex shrink-0 items-center justify-between border-t border-white/10 px-5 py-3.5 text-sm font-semibold sm:hidden">
+          <button type="button" onClick={onViewStore} className="underline underline-offset-2 cursor-pointer">View store</button>
+          <button type="button" onClick={onSignOut} className="text-red-400 cursor-pointer">Sign out</button>
+        </div>
+      </aside>
+      {menuOpen && <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-30 bg-black/50 lg:hidden" />}
 
-      <div className="mx-auto max-w-[1520px] px-4 lg:px-6 py-5 flex flex-col lg:flex-row gap-6 items-start">
-        {/* Dark Grouped Sidebar */}
-        <aside className="w-full lg:w-[248px] shrink-0 rounded-xl bg-[#0D1014] text-neutral-200 border border-neutral-800 overflow-hidden lg:sticky lg:top-4">
-          <div className="divide-y divide-neutral-800/90 py-2">
-            {visibleNavGroups.map((group) => {
-              const isOpen = openGroups[group.key] ?? true;
-              return (
-                <div key={group.key} className="px-2.5 py-2.5">
+      {/* Slim top bar */}
+      {(searchActive || bellOpen) && (
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={() => {
+            setSearchText('');
+            setBellOpen(false);
+          }}
+          className="fixed inset-0 z-10 cursor-default"
+        />
+      )}
+      <header className="no-print sticky top-0 z-20 flex h-[62px] items-center gap-3 border-b border-neutral-200 bg-white px-4 sm:gap-4 lg:px-7">
+        <button type="button" aria-label="Open menu" onClick={() => setMenuOpen(true)} className="lg:hidden cursor-pointer">
+          <Menu className="h-5 w-5" />
+        </button>
+        <div className="relative w-full max-w-[430px]">
+          <label className="flex h-10 items-center gap-2.5 rounded-md border border-neutral-200 px-3.5 focus-within:border-[#101419]">
+            <Search className="h-4 w-4 shrink-0 text-neutral-500" />
+            <input
+              value={searchText}
+              onChange={(e) => {
+                setSearchText(e.target.value);
+                setBellOpen(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setSearchText('');
+                if (e.key === 'Enter') {
+                  if (orderHits[0]) openOrder(orderHits[0]);
+                  else if (productHits[0]) openProduct(productHits[0]);
+                }
+              }}
+              aria-label="Search order, mobile or product"
+              placeholder="Search order, mobile, product..."
+              className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-neutral-500"
+            />
+          </label>
+          {searchActive && (
+            <div className="absolute left-0 right-0 top-12 max-h-[70vh] overflow-y-auto rounded-xl border border-neutral-200 bg-white p-2 text-sm shadow-xl">
+              {orderHits.length > 0 && <div className="px-2.5 py-1.5 text-xs font-bold text-neutral-500">Orders</div>}
+              {orderHits.map((o) => (
+                <button key={o.id} type="button" onClick={() => openOrder(o)} className="block w-full rounded-lg px-2.5 py-2 text-left hover:bg-neutral-100 cursor-pointer">
+                  <div className="font-bold">{o.orderNumber}</div>
+                  <div className="text-[13px] text-neutral-600">{o.customerName} · {o.customerPhone} · {formatINR(o.totalInr)}</div>
+                </button>
+              ))}
+              {productHits.length > 0 && <div className="px-2.5 py-1.5 text-xs font-bold text-neutral-500">Products</div>}
+              {productHits.map((p) => (
+                <button key={p.id} type="button" onClick={() => openProduct(p)} className="block w-full rounded-lg px-2.5 py-2 text-left hover:bg-neutral-100 cursor-pointer">
+                  <div className="font-bold">{p.name}</div>
+                  <div className="text-[13px] text-neutral-600">{p.sku} · {formatINR(p.sellingPriceInr)} · Stock {p.stockAvailable}</div>
+                </button>
+              ))}
+              {orderHits.length === 0 && productHits.length === 0 && <div className="px-2.5 py-3 text-neutral-600">No order or product found.</div>}
+            </div>
+          )}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-4 text-sm">
+          <div className="relative">
+            <button
+              type="button"
+              aria-label={`Pending work: ${alertCount}`}
+              aria-expanded={bellOpen}
+              onClick={() => {
+                setBellOpen(!bellOpen);
+                setSearchText('');
+              }}
+              className="relative rounded-lg border border-neutral-200 p-2 cursor-pointer"
+            >
+              <Bell className="h-4 w-4" />
+              {alertCount > 0 && (
+                <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C01818] px-1 text-[11px] font-bold text-white">{alertCount}</span>
+              )}
+            </button>
+            {bellOpen && (
+              <div className="absolute right-0 top-12 w-72 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl">
+                {alerts.length === 0 && <div className="px-2.5 py-3 text-neutral-600">No pending work.</div>}
+                {alerts.map(([label, count, target]) => (
                   <button
+                    key={label}
                     type="button"
-                    onClick={() => setOpenGroups((prev) => ({ ...prev, [group.key]: !isOpen }))}
-                    className="w-full flex items-center justify-between px-2 pb-2 text-[10px] font-bold tracking-[0.08em] text-neutral-400 hover:text-neutral-200 cursor-pointer"
+                    onClick={() => {
+                      setBellOpen(false);
+                      selectSection(target);
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2.5 font-semibold hover:bg-neutral-100 cursor-pointer"
                   >
-                    <span>{group.title}</span>
-                    {isOpen ? (
-                      <ChevronUp className="h-3.5 w-3.5 opacity-75" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5 opacity-75" />
-                    )}
+                    {label}
+                    <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-[#C01818] px-1.5 text-xs font-bold text-white">{count}</span>
                   </button>
-                  {isOpen && (
-                    <div className="space-y-0.5">
-                      {group.items.map((item) => {
-                        const Icon = item.icon;
-                        const active = section === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => selectSection(item.id, group.key)}
-                            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12px] transition cursor-pointer ${
-                              active
-                                ? 'bg-[#FFC107] text-[#101419] font-extrabold'
-                                : 'text-neutral-200 font-semibold hover:bg-white/10 hover:text-white'
-                            }`}
-                          >
-                            <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#101419]' : 'text-neutral-400'}`} />
-                            <span className="truncate">{item.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                ))}
+              </div>
+            )}
           </div>
-        </aside>
+          <button type="button" onClick={onViewStore} className="hidden font-semibold underline underline-offset-2 sm:inline cursor-pointer">View store</button>
+          <span className="hidden text-neutral-600 xl:inline">{authStatus.email}</span>
+          <button type="button" onClick={onSignOut} className="hidden font-semibold text-[#C01818] sm:inline cursor-pointer">Sign out</button>
+        </div>
+      </header>
+      {toast && (
+        <div role="status" className="fixed right-5 top-[74px] z-50 rounded-lg bg-[#FFC107] px-4 py-2.5 text-xs font-extrabold text-[#101419] shadow-lg">{toast}</div>
+      )}
 
-        {/* Main Workspace */}
-        <main className="flex-1 min-w-0 w-full space-y-6">
+      <div className="px-4 py-7 lg:px-7">
+        <main className="min-w-0 w-full space-y-6">
           {data?.integrations.testMode && (
             <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900">
               TEST MODE:{' '}
@@ -1032,6 +1206,109 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
 
           {data && section === 'overview' && (
             <div className="space-y-6">
+              <div>
+                <h1 className="text-[27px] font-extrabold tracking-tight text-[#101419]">Namaste, Admin</h1>
+                <p className="mt-0.5 text-[15px] text-neutral-600">
+                  {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-7">
+                {([
+                  ['Orders', ShoppingCart, 'orders', newOrders.length],
+                  ['Dispatch', Truck, 'shipments', toDispatch.length],
+                  ['New order', ClipboardPlus, 'manual_orders', 0],
+                  ['Payments', CreditCard, 'payments', 0],
+                  ['Returns', RotateCcw, 'returns', returnsOpen],
+                  ['Products', Package, 'products', 0],
+                  ['Add product', PackagePlus, 'products', 0],
+                  ['CSV import', FileSpreadsheet, 'bulk_csv', 0],
+                  ['Stock', Boxes, 'inventory', lowStock.length],
+                  ['Enquiries', Handshake, 'quotations', openEnquiries],
+                  ['Customers', Users, 'customers', 0],
+                  ['Coupons', TicketPercent, 'marketing', 0],
+                  ['Reports', BarChart3, 'reports', 0],
+                  ['Settings', Settings, 'settings', 0],
+                ] as Array<[string, typeof Package, AdminSection, number]>)
+                  .filter((t) => canSee(t[2]))
+                  .map(([label, Icon, target, count]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => {
+                        if (label === 'Add product') {
+                          setEditingProduct(null);
+                          setShowBulkCsv(false);
+                          setShowAddProduct(true);
+                        }
+                        selectSection(target);
+                      }}
+                      className="relative flex h-[78px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-neutral-200 bg-white text-[15px] font-semibold text-[#101419] transition hover:border-[#FFC107] cursor-pointer"
+                    >
+                      <Icon className="h-5 w-5 text-neutral-600" />
+                      {label}
+                      {count > 0 && (
+                        <span className="absolute right-2 top-1.5 flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-[#C01818] px-1.5 text-xs font-bold text-white">{count}</span>
+                      )}
+                    </button>
+                  ))}
+              </div>
+
+              <section className="rounded-2xl border border-neutral-200 bg-white">
+                <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-3.5">
+                  <h2 className="text-lg font-extrabold text-[#101419]">Dispatch and stock</h2>
+                  {canSee('shipments') && (
+                    <button type="button" onClick={() => selectSection('shipments')} className="text-sm font-semibold underline underline-offset-2 cursor-pointer">Shipments</button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-7 p-5 lg:grid-cols-3">
+                  <div>
+                    <h3 className="font-bold">1. Ready to dispatch ({toDispatch.length})</h3>
+                    <p className="mt-0.5 text-[13px] text-neutral-600">{toDispatch.length ? 'Oldest first. COD: call the customer before dispatch.' : 'No order is waiting for dispatch.'}</p>
+                    {toDispatch.slice(0, 3).map((o) => (
+                      <div key={o.id} className="mt-3.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 text-sm font-bold">
+                            {o.orderNumber}
+                            <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${o.paymentStatus === 'paid' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-300 bg-amber-50 text-amber-800'}`}>
+                              {o.paymentStatus === 'paid' ? 'PAID' : o.paymentMethod === 'cod' ? 'COD' : 'UNPAID'}
+                            </span>
+                          </div>
+                          <div className="truncate text-[13px] text-neutral-600">{o.customerName} · {o.shippingAddress.city} · {formatINR(o.totalInr)}</div>
+                        </div>
+                        <button type="button" onClick={() => openDispatch(o)} className="shrink-0 rounded-full bg-[#101419] px-4 py-2 text-[13px] font-bold text-white cursor-pointer">Dispatch</button>
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <h3 className="font-bold">2. On the way ({onTheWay.length})</h3>
+                    <p className="mt-0.5 text-[13px] text-neutral-600">{onTheWay.length ? 'Dispatched, not delivered yet.' : 'No order is on the way.'}</p>
+                    {onTheWay.slice(0, 3).map((o) => (
+                      <div key={o.id} className="mt-3.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold">{o.orderNumber}</div>
+                          <div className="truncate text-[13px] text-neutral-600">{o.customerName} · {o.shippingAddress.city} · {o.courierPartner || 'Courier not set'}</div>
+                        </div>
+                        <button type="button" onClick={() => onOpenDoc('shipping_label', o)} className="shrink-0 rounded-full border border-neutral-300 px-4 py-2 text-[13px] font-bold cursor-pointer">Label</button>
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <h3 className="font-bold">3. Low stock ({lowStock.length})</h3>
+                    <p className="mt-0.5 text-[13px] text-neutral-600">{lowStock.length ? 'At or below the alert level. Reorder these first.' : 'All products are above the alert level.'}</p>
+                    {lowStock.slice(0, 3).map((p) => (
+                      <div key={p.id} className="mt-3.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold">{p.name}</div>
+                          <div className="text-[13px] text-neutral-600">{p.sku}</div>
+                        </div>
+                        <span className="shrink-0 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-[13px] font-bold text-[#C01818]">{p.stockAvailable} left</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </section>
+
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-xl font-extrabold text-[#101419]">Sales, Revenue & Fulfillment Overview</h2>
                 <div className="flex gap-2">
@@ -2861,7 +3138,10 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
                 <h2 className="text-xl font-extrabold text-[#101419]">Orders, Dispatch & Logistics</h2>
                 <select
                   value={orderStatusFilter}
-                  onChange={(e) => setOrderStatusFilter(e.target.value)}
+                  onChange={(e) => {
+                    setOrderStatusFilter(e.target.value);
+                    setFocusOrderId(null);
+                  }}
                   className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-bold"
                 >
                   <option value="all">All Order Statuses ({data.orders.length})</option>
@@ -2870,6 +3150,16 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
                   ))}
                 </select>
               </div>
+
+              {focusOrderId !== null && (
+                <button
+                  type="button"
+                  onClick={() => setFocusOrderId(null)}
+                  className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                >
+                  Showing 1 searched order. Show all orders
+                </button>
+              )}
 
               {filteredOrders.map((ord) => (
                 <div key={ord.id} className="rounded-xl border border-neutral-200 bg-white p-5 space-y-4 text-xs">
@@ -3175,7 +3465,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
                       </button>
                       <button
                         type="button"
-                        onClick={() => setSection('orders')}
+                        onClick={() => selectSection('orders')}
                         className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-bold text-[#101419] cursor-pointer"
                       >
                         View in Orders
@@ -5039,7 +5329,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
             <div className="space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xl font-extrabold text-[#101419]">Shipments &amp; Dispatch</h2>
-                <button type="button" onClick={() => setSection('orders')} className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-bold cursor-pointer">
+                <button type="button" onClick={() => selectSection('orders')} className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-bold cursor-pointer">
                   All Orders
                 </button>
               </div>
@@ -5191,7 +5481,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle }: Ad
             <div className="space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xl font-extrabold text-[#101419]">Invoices &amp; Delivery Challans</h2>
-                <button type="button" onClick={() => setSection('manual_orders')} className="rounded-lg bg-[#FFC107] px-3.5 py-2 font-extrabold text-[#101419] cursor-pointer">
+                <button type="button" onClick={() => selectSection('manual_orders')} className="rounded-lg bg-[#FFC107] px-3.5 py-2 font-extrabold text-[#101419] cursor-pointer">
                   + New Manual Order &amp; Challan
                 </button>
               </div>
