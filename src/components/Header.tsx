@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Category, Product, SiteSettings, UserProfile, ViewRoute } from '../types.ts';
-import { formatINR } from '../utils/format.ts';
+import { priceLabel } from '../utils/format.ts';
 import { MachinzoLogo } from './MachinzoLogo.tsx';
 import { SocialLinks } from './SocialLinks.tsx';
 
@@ -171,7 +171,7 @@ export function Header({
                       </div>
                     </div>
                     <div className="font-mono text-sm font-bold text-[#101419] shrink-0">
-                      {formatINR(item.sellingPriceInr)}
+                      {priceLabel(item.sellingPriceInr)}
                     </div>
                   </button>
                 ))}

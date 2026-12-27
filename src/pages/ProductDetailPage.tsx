@@ -19,7 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { Brand, Category, Product, Review, ServiceabilityResult, SiteSettings, ViewRoute } from '../types.ts';
-import { calcBaseAndGst, calcDiscountPercent, downloadTextFile, formatINR } from '../utils/format.ts';
+import { calcBaseAndGst, calcDiscountPercent, downloadTextFile, formatINR, priceLabel, unitPrice } from '../utils/format.ts';
 import { ProductCard } from '../components/ProductCard.tsx';
 
 interface ProductDetailPageProps {
@@ -116,7 +116,7 @@ export function ProductDetailPage({
       url: productUrl,
       ...(category ? { category: category.name } : {}),
       brand: { '@type': 'Brand', name: brand?.name || 'IND First Choice' },
-      offers: {
+      ...(product.sellingPriceInr > 0 ? { offers: {
         '@type': 'Offer',
         url: productUrl,
         priceCurrency: 'INR',
@@ -125,7 +125,7 @@ export function ProductDetailPage({
         itemCondition: 'https://schema.org/NewCondition',
         availability: product.stockAvailable > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
         seller: { '@type': 'Organization', name: 'IND First Choice' },
-      },
+      } } : {}),
     };
     if (productReviewsList.length > 0) {
       ldJson['aggregateRating'] = {
@@ -154,9 +154,11 @@ export function ProductDetailPage({
   }, [product, brand, category, reviews]);
 
   const activeVariant = product.variants.find((v) => v.id === selectedVariantId);
-  const finalPrice = Math.max(1, product.sellingPriceInr + (activeVariant?.priceDeltaInr ?? 0));
+  const price = unitPrice(product, activeVariant);
+  const onRequest = price === null;
+  const finalPrice = price ?? 0;
   const finalMrp = Math.max(finalPrice, activeVariant?.mrpInr ?? product.mrpInr + (activeVariant?.priceDeltaInr ?? 0));
-  const discount = calcDiscountPercent(finalMrp, finalPrice);
+  const discount = onRequest ? 0 : calcDiscountPercent(finalMrp, finalPrice);
   const { base, gst } = calcBaseAndGst(finalPrice, product.gstRate);
   const activeStock = activeVariant ? Math.min(activeVariant.stock, product.stockAvailable) : product.stockAvailable;
 
@@ -362,7 +364,7 @@ export function ProductDetailPage({
           <div className="border-y border-neutral-200 py-3">
             <div className="flex flex-wrap items-baseline gap-2.5">
               <span className="font-mono text-3xl font-extrabold text-[#101419] tabular-nums">
-                {formatINR(finalPrice)}
+                {priceLabel(price)}
               </span>
               {discount > 0 && (
                 <>
@@ -376,7 +378,9 @@ export function ProductDetailPage({
               )}
             </div>
             <div className="mt-1 text-xs text-neutral-600">
-              Inclusive of all taxes ({product.gstRate}% GST · Base {formatINR(base)} + GST {formatINR(gst)})
+              {onRequest
+                ? 'Send us your requirement and we will reply with a price.'
+                : `Inclusive of all taxes (${product.gstRate}% GST · Base ${formatINR(base)} + GST ${formatINR(gst)})`}
             </div>
           </div>
 
@@ -431,7 +435,7 @@ export function ProductDetailPage({
 
           {/* Quantity + Add to Cart + Buy Now + Bulk Quote */}
           <div className="space-y-2.5 pt-1">
-            <div className="flex items-center gap-3">
+            {!onRequest && <div className="flex items-center gap-3">
               <span className="text-xs font-bold text-neutral-700">Quantity :</span>
               <div className="inline-flex items-center rounded-lg border border-neutral-300 bg-white">
                 <button type="button" onClick={() => setQty(Math.max(1, qty - 1))} className="px-3 py-2 text-xs font-bold cursor-pointer">
@@ -455,10 +459,10 @@ export function ProductDetailPage({
                 <ShoppingCart className="h-4 w-4" />
                 Add to Cart
               </button>
-            </div>
+            </div>}
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
+            <div className={onRequest ? '' : 'grid grid-cols-2 gap-2.5'}>
+              {!onRequest && <button
                 type="button"
                 disabled={activeStock <= 0}
                 onClick={() => onBuyNow(product, selectedVariantId, qty)}
@@ -466,14 +470,18 @@ export function ProductDetailPage({
               >
                 <Zap className="h-3.5 w-3.5 text-[#FF8500]" />
                 Buy Now
-              </button>
+              </button>}
               <button
                 type="button"
                 onClick={() => onNavigate({ name: 'bulk-orders', prefillProduct: `${product.name} (${product.sku})` })}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white py-2.5 text-xs font-extrabold text-[#101419] hover:border-[#101419] cursor-pointer"
+                className={
+                  onRequest
+                    ? 'flex w-full items-center justify-center gap-2 rounded-lg bg-[#FFC107] px-4 py-2.5 text-sm font-extrabold text-[#101419] hover:bg-[#E5AC00] cursor-pointer'
+                    : 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white py-2.5 text-xs font-extrabold text-[#101419] hover:border-[#101419] cursor-pointer'
+                }
               >
                 <FileText className="h-3.5 w-3.5" />
-                Get Bulk Quote
+                {onRequest ? 'Get a Quote' : 'Get Bulk Quote'}
               </button>
             </div>
 

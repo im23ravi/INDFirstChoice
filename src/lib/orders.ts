@@ -203,6 +203,56 @@ export function amountReceived(ord: Order): number {
   return 0;
 }
 
+const UNPAID_STATUSES: readonly string[] = ['pending', 'cod_advance_pending', 'failed'];
+const DEAD_STATUSES: readonly string[] = ['cancelled', 'returned'];
+
+/** The one definition of a sale: the order still stands and its payment is received or due on delivery. */
+export function countsAsSale(ord: Pick<Order, 'orderStatus' | 'paymentStatus'>): boolean {
+  return !DEAD_STATUSES.includes(ord.orderStatus) && !UNPAID_STATUSES.includes(ord.paymentStatus);
+}
+
+/** An order that still stands but whose payment has not come yet, e.g. a business order on credit. */
+export function awaitsPayment(ord: Pick<Order, 'orderStatus' | 'paymentStatus'>): boolean {
+  return !DEAD_STATUSES.includes(ord.orderStatus) && UNPAID_STATUSES.includes(ord.paymentStatus);
+}
+
+/** Undoes a cancellation: holds the stock again and puts the payment back to what it was. */
+export async function reopenOrder(tx: Tx, ord: Order): Promise<Order> {
+  if (ord.orderStatus !== 'cancelled') throw new UserFacingError('Only a cancelled order can be reopened.', 409);
+  if (['refund_processing', 'refunded'].includes(ord.paymentStatus)) {
+    throw new UserFacingError('The refund for this order has already started, so it cannot be reopened. Create a new order.', 409);
+  }
+  const isCod = ord.paymentMethod === 'cod';
+  let paymentStatus: string;
+  if (ord.paymentStatus === 'refund_pending') {
+    if (!isCod) paymentStatus = 'paid';
+    else paymentStatus = ord.refundAmountInr >= ord.totalInr ? 'cod_settled' : 'cod_pending';
+  } else if (ord.razorpayOrderId) {
+    throw new UserFacingError('The customer never paid for this order, so it cannot be reopened. Create a new order.', 409);
+  } else {
+    paymentStatus = isCod ? 'cod_pending' : 'pending';
+    // Cancelling an unpaid order gave its coupon use back.
+    if (!isCod && ord.couponCode) await redeemCoupon(tx, ord.couponCode);
+  }
+  if (ord.stockState === 'released') await reserveStock(tx, ord.items);
+  const [updated] = await tx
+    .update(orders)
+    .set({
+      orderStatus: 'confirmed',
+      paymentStatus,
+      refundAmountInr: 0,
+      ...(ord.stockState === 'released' ? { stockState: 'reserved' } : {}),
+      trackingHistory: [
+        ...ord.trackingHistory,
+        historyEvent('Order Reopened', ord.shippingAddress.city, 'The cancellation was undone. The order is confirmed again.'),
+      ],
+      updatedAt: new Date(),
+    })
+    .where(eq(orders.id, ord.id))
+    .returning();
+  return updated;
+}
+
 /** Cancels an order: returns its stock and coupon use, and queues a refund if money was received. */
 export async function cancelOrder(tx: Tx, ord: Order, title: string, reason: string): Promise<Order> {
   if (ord.stockState === 'reserved') await releaseStock(tx, ord.items, { fromReserved: true, to: 'shelf' });
