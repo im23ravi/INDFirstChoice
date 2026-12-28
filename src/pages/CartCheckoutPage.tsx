@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  CheckCircle2,
   CreditCard,
   Smartphone,
   FileText,
@@ -733,8 +732,20 @@ export function OrderConfirmationPage({ order, onNavigate, onOpenInvoice }: Orde
       <div className="mx-auto max-w-3xl px-4">
         <div className="rounded-2xl border border-neutral-200 bg-white p-8 space-y-6">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-              <CheckCircle2 className="h-7 w-7" />
+            <div className="pop-in flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.25}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="h-9 w-9"
+              >
+                <circle cx="12" cy="12" r="10" pathLength={1} className="draw-line [animation-delay:400ms]" />
+                <path d="m7.5 12.5 3 3 6-6.5" pathLength={1} className="draw-line [animation-delay:800ms]" />
+              </svg>
             </div>
             <div>
               <p className="text-xs font-bold text-emerald-700">ORDER CONFIRMED</p>

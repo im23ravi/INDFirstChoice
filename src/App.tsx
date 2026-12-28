@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { ShoppingBag, Trash2, X } from 'lucide-react';
 import {
@@ -26,6 +26,7 @@ import type {
   ViewRoute,
 } from './types.ts';
 import { formatINR, unitPrice } from './utils/format.ts';
+import { flyToCart } from './utils/motion.ts';
 import { applyDynamicSeo } from './utils/seo.ts';
 import { Header } from './components/Header.tsx';
 import { Footer } from './components/Footer.tsx';
@@ -214,6 +215,9 @@ export default function App() {
   const [compareIds, setCompareIds] = useState<number[]>([]);
 
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
+  // Items whose photo is still on its way to the cart icon: the badge counts them on landing
+  const [qtyInFlight, setQtyInFlight] = useState(0);
+  const pageVisit = useRef(0);
   const [otpModalOpen, setOtpModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [docModal, setDocModal] = useState<{
@@ -255,6 +259,7 @@ export default function App() {
   // Sync URL on browser Back / Forward navigation
   useEffect(() => {
     const onPopState = () => {
+      pageVisit.current += 1;
       setRoute(getInitialRouteFromUrl());
     };
     window.addEventListener('popstate', onPopState);
@@ -525,6 +530,7 @@ export default function App() {
   }, [route, products, categories, brands, cmsPages, settings]);
 
   const navigate = (nextRoute: ViewRoute) => {
+    pageVisit.current += 1;
     setRoute(nextRoute);
     const targetPath = routeToPath(nextRoute);
     const currentFull = `${window.location.pathname}${window.location.search}`;
@@ -592,7 +598,7 @@ export default function App() {
     navigate({ name: 'home' });
   };
 
-  const addToCart = (product: Product, variantId?: string, qty = 1) => {
+  const addToCart = (product: Product, variantId?: string, qty = 1, photo?: HTMLImageElement | null) => {
     const variant = product.variants.find((v) => v.id === variantId) || product.variants[0];
     // A product card shows the first option's price, so let the buyer pick another one on the product page
     if (!variantId && variant && variant.stock <= 0) {
@@ -634,7 +640,21 @@ export default function App() {
       ];
     });
     showToast(`Added ${product.name} to cart.`);
-    setCartDrawerOpen(true);
+
+    const flight = flyToCart(photo);
+    if (!flight) {
+      setCartDrawerOpen(true);
+      return;
+    }
+    const visit = pageVisit.current;
+    setQtyInFlight((n) => n + qty);
+    void flight.then(() => {
+      setQtyInFlight((n) => n - qty);
+      // Let the badge bounce before the drawer covers it, and don't open over another page
+      setTimeout(() => {
+        if (pageVisit.current === visit) setCartDrawerOpen(true);
+      }, 350);
+    });
   };
 
   const handleBuyNow = (product: Product, variantId?: string, qty = 1) => {
@@ -723,7 +743,7 @@ export default function App() {
       {route.name !== 'admin' && (
         <Header
           categories={categories}
-          cartCount={cartCount}
+          cartCount={Math.max(0, cartCount - qtyInFlight)}
           wishlistCount={wishlistIds.length}
           user={user}
           settings={settings}
@@ -892,92 +912,98 @@ export default function App() {
 
       {route.name !== 'admin' && <Footer categories={categories} settings={settings} onNavigate={navigate} />}
 
-      {/* Slide-Over Cart Drawer */}
-      {cartDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/55">
-          <div className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4 bg-[#101419] text-white">
-              <div className="flex items-center gap-2">
-                <ShoppingBag className="h-4 w-4 text-[#FFC107]" />
-                <span className="text-sm font-extrabold">Shopping Cart ({cartCount})</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCartDrawerOpen(false)}
-                aria-label="Close cart"
-                className="rounded p-1 hover:bg-neutral-800 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+      {/* Slide-Over Cart Drawer: always mounted so that it can also slide out */}
+      <div
+        className={`fixed inset-0 z-50 flex justify-end overflow-hidden bg-black/55 transition-[opacity,visibility] duration-300 motion-reduce:transition-none ${
+          cartDrawerOpen ? 'visible opacity-100' : 'invisible opacity-0'
+        }`}
+      >
+        <div
+          className={`flex h-full w-full max-w-md flex-col bg-white shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none ${
+            cartDrawerOpen ? 'translate-x-0' : 'translate-x-full'
+          }`}
+        >
+          <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4 bg-[#101419] text-white">
+            <div className="flex items-center gap-2">
+              <ShoppingBag className="h-4 w-4 text-[#FFC107]" />
+              <span className="text-sm font-extrabold">Shopping Cart ({cartCount})</span>
             </div>
+            <button
+              type="button"
+              onClick={() => setCartDrawerOpen(false)}
+              aria-label="Close cart"
+              className="rounded p-1 hover:bg-neutral-800 cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              {cart.length === 0 ? (
-                <div className="py-16 text-center text-xs text-neutral-500">
-                  Your cart is empty. Add power tools or machinery to begin checkout.
-                </div>
-              ) : (
-                cart.map((item) => (
-                  <div key={item.sku} className="flex gap-3 border-b border-neutral-100 pb-4">
-                    <img
-                      src={item.imageUrl}
-                      alt={item.name}
-                      referrerPolicy="no-referrer"
-                      className="h-16 w-16 rounded-lg object-contain bg-white shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-xs font-bold text-[#101419] line-clamp-2">{item.name}</div>
-                      <div className="mt-0.5 font-mono text-[11px] text-neutral-500">{item.sku}</div>
-                      <div className="mt-2 flex items-center justify-between">
-                        <div className="inline-flex items-center rounded border border-neutral-300 text-xs">
-                          <button type="button" onClick={() => updateCartQty(item.sku, item.qty - 1)} className="px-2 py-0.5 font-bold cursor-pointer">−</button>
-                          <span className="px-2 font-mono font-bold">{item.qty}</span>
-                          <button type="button" onClick={() => updateCartQty(item.sku, item.qty + 1)} className="px-2 py-0.5 font-bold cursor-pointer">+</button>
-                        </div>
-                        <span className="font-mono text-xs font-extrabold">{formatINR(item.unitPriceInr * item.qty)}</span>
+          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            {cart.length === 0 ? (
+              <div className="py-16 text-center text-xs text-neutral-500">
+                Your cart is empty. Add power tools or machinery to begin checkout.
+              </div>
+            ) : (
+              cart.map((item) => (
+                <div key={item.sku} className="flex gap-3 border-b border-neutral-100 pb-4">
+                  <img
+                    src={item.imageUrl}
+                    alt={item.name}
+                    referrerPolicy="no-referrer"
+                    className="h-16 w-16 rounded-lg object-contain bg-white shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs font-bold text-[#101419] line-clamp-2">{item.name}</div>
+                    <div className="mt-0.5 font-mono text-[11px] text-neutral-500">{item.sku}</div>
+                    <div className="mt-2 flex items-center justify-between">
+                      <div className="inline-flex items-center rounded border border-neutral-300 text-xs">
+                        <button type="button" onClick={() => updateCartQty(item.sku, item.qty - 1)} className="px-2 py-0.5 font-bold cursor-pointer">−</button>
+                        <span className="px-2 font-mono font-bold">{item.qty}</span>
+                        <button type="button" onClick={() => updateCartQty(item.sku, item.qty + 1)} className="px-2 py-0.5 font-bold cursor-pointer">+</button>
                       </div>
+                      <span className="font-mono text-xs font-extrabold">{formatINR(item.unitPriceInr * item.qty)}</span>
                     </div>
-                    <button type="button" onClick={() => removeFromCart(item.sku)} className="text-neutral-400 hover:text-red-600 h-fit cursor-pointer">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
                   </div>
-                ))
-              )}
-            </div>
-
-            {cart.length > 0 && (
-              <div className="border-t border-neutral-200 bg-[#F5F6F8] p-5 space-y-3">
-                <div className="flex items-center justify-between text-sm font-extrabold text-[#101419]">
-                  <span>Subtotal (Incl. GST)</span>
-                  <span className="font-mono tabular-nums">{formatINR(cartTotal)}</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCartDrawerOpen(false);
-                      navigate({ name: 'cart' });
-                    }}
-                    className="rounded-lg border border-[#101419] bg-white py-2.5 text-xs font-extrabold text-[#101419] cursor-pointer"
-                  >
-                    View Full Cart
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCartDrawerOpen(false);
-                      navigate({ name: 'checkout' });
-                    }}
-                    className="rounded-lg bg-[#FFC107] py-2.5 text-xs font-extrabold text-[#101419] hover:bg-[#E5AC00] cursor-pointer"
-                  >
-                    Checkout Now
+                  <button type="button" onClick={() => removeFromCart(item.sku)} className="text-neutral-400 hover:text-red-600 h-fit cursor-pointer">
+                    <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
-              </div>
+              ))
             )}
           </div>
+
+          {cart.length > 0 && (
+            <div className="border-t border-neutral-200 bg-[#F5F6F8] p-5 space-y-3">
+              <div className="flex items-center justify-between text-sm font-extrabold text-[#101419]">
+                <span>Subtotal (Incl. GST)</span>
+                <span className="font-mono tabular-nums">{formatINR(cartTotal)}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCartDrawerOpen(false);
+                    navigate({ name: 'cart' });
+                  }}
+                  className="rounded-lg border border-[#101419] bg-white py-2.5 text-xs font-extrabold text-[#101419] cursor-pointer"
+                >
+                  View Full Cart
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCartDrawerOpen(false);
+                    navigate({ name: 'checkout' });
+                  }}
+                  className="rounded-lg bg-[#FFC107] py-2.5 text-xs font-extrabold text-[#101419] hover:bg-[#E5AC00] cursor-pointer"
+                >
+                  Checkout Now
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {/* Mobile Number SMS OTP Login Modal */}
       <OtpLoginModal

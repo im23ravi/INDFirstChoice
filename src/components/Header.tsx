@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { Category, Product, SiteSettings, UserProfile, ViewRoute } from '../types.ts';
 import { priceLabel } from '../utils/format.ts';
+import { bounce, CART_ICON_ID } from '../utils/motion.ts';
 import { MachinzoLogo } from './MachinzoLogo.tsx';
 import { SocialLinks } from './SocialLinks.tsx';
 
@@ -50,6 +51,13 @@ export function Header({
   const [showSuggest, setShowSuggest] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
   const megaRef = useRef<HTMLDivElement>(null);
+  const cartBadgeRef = useRef<HTMLSpanElement>(null);
+  const previousCartCount = useRef(cartCount);
+
+  useEffect(() => {
+    if (cartCount > previousCartCount.current) bounce(cartBadgeRef.current);
+    previousCartCount.current = cartCount;
+  }, [cartCount]);
 
   useEffect(() => {
     if (categories.length > 0 && !categories.some((c) => c.slug === activeCatSlug)) {
@@ -109,7 +117,7 @@ export function Header({
   ];
 
   return (
-    <header className="sticky top-0 z-40 bg-white shadow-xs">
+    <header className={`sticky top-0 bg-white shadow-xs ${mobileMenuOpen ? 'z-[60]' : 'z-40'}`}>
       {/* Main White Utility Header */}
       <div className="mx-auto max-w-[1440px] px-4 lg:px-8">
         <div className="flex h-16 lg:h-[76px] items-center justify-between gap-4 lg:gap-8">
@@ -117,11 +125,12 @@ export function Header({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              aria-label="Toggle navigation menu"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              aria-expanded={mobileMenuOpen}
               className="lg:hidden rounded-lg p-2 text-[#101419] hover:bg-[#F5F6F8] cursor-pointer"
             >
-              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              <Menu className="h-5 w-5" />
             </button>
             <button
               type="button"
@@ -251,8 +260,8 @@ export function Header({
               aria-label="Open shopping cart"
               className="relative inline-flex items-center justify-center p-2 text-[#101419] hover:text-[#FF8500] cursor-pointer shrink-0"
             >
-              <ShoppingCart className="h-6 w-6" />
-              <span className="absolute -top-0.5 -right-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#FFC107] px-1 font-mono text-[11px] font-extrabold text-[#101419] tabular-nums">
+              <ShoppingCart id={CART_ICON_ID} className="h-6 w-6" />
+              <span ref={cartBadgeRef} className="absolute -top-0.5 -right-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#FFC107] px-1 font-mono text-[11px] font-extrabold text-[#101419] tabular-nums">
                 {cartCount}
               </span>
             </button>
@@ -301,7 +310,7 @@ export function Header({
               </button>
 
               {megaOpen && (
-                <div className="absolute left-0 top-full z-50 mt-2 w-[880px] rounded-b-xl border border-neutral-200 bg-white text-[#101419] shadow-2xl grid grid-cols-12 overflow-hidden">
+                <div className="drop-in absolute left-0 top-full z-50 mt-2 w-[880px] rounded-b-xl border border-neutral-200 bg-white text-[#101419] shadow-2xl grid grid-cols-12 overflow-hidden">
                   <div className="col-span-4 border-r border-neutral-200 bg-[#F5F6F8] py-2">
                     {categories.map((cat) => (
                       <button
@@ -450,59 +459,82 @@ export function Header({
         </div>
       </div>
 
-      {/* Mobile Drawer Navigation */}
-      {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-neutral-200 bg-white px-4 py-4 space-y-3 max-h-[75vh] overflow-y-auto">
-          <div className="grid grid-cols-2 gap-2">
+      {/* Mobile Drawer Navigation: always mounted so that it can also slide out */}
+      <div
+        className={`lg:hidden fixed inset-0 z-50 overflow-hidden bg-black/55 transition-[opacity,visibility] duration-300 motion-reduce:transition-none ${
+          mobileMenuOpen ? 'visible opacity-100' : 'invisible opacity-0'
+        }`}
+        onClick={() => setMobileMenuOpen(false)}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={`flex h-full w-[86%] max-w-sm flex-col bg-white shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none ${
+            mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          <div className="flex items-center justify-between bg-[#101419] px-4 py-4 text-white">
+            <span className="text-sm font-extrabold">Menu</span>
             <button
               type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onNavigate({ name: 'catalog' });
-              }}
-              className="rounded-lg bg-[#FFC107] px-3 py-2.5 text-xs font-bold text-[#101419]"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close menu"
+              className="rounded p-1 hover:bg-neutral-800 cursor-pointer"
             >
-              Shop All Equipment
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onNavigate({ name: 'bulk-orders' });
-              }}
-              className="rounded-lg bg-[#101419] px-3 py-2.5 text-xs font-bold text-white"
-            >
-              Bulk Quote (B2B)
+              <X className="h-5 w-5" />
             </button>
           </div>
-          <div className="space-y-1">
-            {categories.map((cat) => (
-              <div key={cat.id} className="border-b border-neutral-100 py-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onNavigate({ name: 'catalog', categorySlug: cat.slug });
-                  }}
-                  className="w-full text-left text-sm font-bold text-[#101419]"
-                >
-                  {cat.name}
-                </button>
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-3 pt-2 text-xs font-semibold text-neutral-700">
-            <button type="button" onClick={() => { setMobileMenuOpen(false); onNavigate({ name: 'account', tab: 'wishlist' }); }}>Wishlist ({wishlistCount})</button>
-            <button type="button" onClick={() => { setMobileMenuOpen(false); onNavigate({ name: 'track-order' }); }}>Track Order</button>
-            <button type="button" onClick={() => { setMobileMenuOpen(false); onNavigate({ name: 'brands' }); }}>Brands</button>
-            <button type="button" onClick={() => { setMobileMenuOpen(false); onNavigate({ name: 'support' }); }}>Support</button>
-          </div>
-          <div className="pt-2 border-t border-neutral-100">
-            <div className="text-[11px] font-bold text-neutral-500 mb-2">Follow Us</div>
-            <SocialLinks settings={settings} variant="header" />
+          <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onNavigate({ name: 'catalog' });
+                }}
+                className="rounded-lg bg-[#FFC107] px-3 py-2.5 text-xs font-bold text-[#101419]"
+              >
+                Shop All Equipment
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onNavigate({ name: 'bulk-orders' });
+                }}
+                className="rounded-lg bg-[#101419] px-3 py-2.5 text-xs font-bold text-white"
+              >
+                Bulk Quote (B2B)
+              </button>
+            </div>
+            <div className="space-y-1">
+              {categories.map((cat) => (
+                <div key={cat.id} className="border-b border-neutral-100 py-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onNavigate({ name: 'catalog', categorySlug: cat.slug });
+                    }}
+                    className="w-full text-left text-sm font-bold text-[#101419]"
+                  >
+                    {cat.name}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-3 pt-2 text-xs font-semibold text-neutral-700">
+              <button type="button" onClick={() => { setMobileMenuOpen(false); onNavigate({ name: 'account', tab: 'wishlist' }); }}>Wishlist ({wishlistCount})</button>
+              <button type="button" onClick={() => { setMobileMenuOpen(false); onNavigate({ name: 'track-order' }); }}>Track Order</button>
+              <button type="button" onClick={() => { setMobileMenuOpen(false); onNavigate({ name: 'brands' }); }}>Brands</button>
+              <button type="button" onClick={() => { setMobileMenuOpen(false); onNavigate({ name: 'support' }); }}>Support</button>
+            </div>
+            <div className="pt-2 border-t border-neutral-100">
+              <div className="text-[11px] font-bold text-neutral-500 mb-2">Follow Us</div>
+              <SocialLinks settings={settings} variant="header" />
+            </div>
           </div>
         </div>
-      )}
+      </div>
     </header>
   );
 }
