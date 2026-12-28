@@ -24,6 +24,7 @@ import {
   users,
 } from './src/db/schema.ts';
 import { ensureSeeded } from './src/db/seed.ts';
+import { updateContactDetails } from './src/db/contact-details.ts';
 import { makeDeliveryFree } from './src/db/free-delivery.ts';
 import { removeSampleOrders, removeSampleTicket } from './src/db/sample-cleanup.ts';
 import { applyCategoryPhotos } from './src/db/category-photos.ts';
@@ -129,6 +130,7 @@ import { whatsappSettings } from './src/lib/whatsapp.ts';
 import { loginCodeRoutes } from './src/routes/login-code.ts';
 import { sameOrigin } from './src/middleware/same-origin.ts';
 import { encodeOrderMetaNotes } from './src/utils/challan.ts';
+import { DEFAULT_SUPPORT_EMAIL, DEFAULT_SUPPORT_PHONE, DEFAULT_WHATSAPP_NUMBER } from './src/utils/contact.ts';
 
 dotenv.config();
 
@@ -246,9 +248,9 @@ async function getBusinessConfig() {
     brandName: 'IND First Choice',
     legalName: 'IND First Choice (Group of Talwar Industries)',
     gstin: '09AMYPY1484G2Z1',
-    supportEmail: 'ravi02552@gmail.com',
-    supportPhone: '+91 98893 77305',
-    whatsappNumber: '919889377305',
+    supportEmail: DEFAULT_SUPPORT_EMAIL,
+    supportPhone: DEFAULT_SUPPORT_PHONE,
+    whatsappNumber: DEFAULT_WHATSAPP_NUMBER,
     warehouseAddress: '166 B, E-2, KVS, Dada Nagar, Kanpur, Uttar Pradesh, 208022',
     codEnabled: true,
     codMaxOrderInr: 75000,
@@ -3766,7 +3768,7 @@ async function startServer() {
         extraLdBlocks.push(makeBreadcrumbLd([{ name: 'Home', path: '/' }, { name: 'Track Order', path: '/track-order' }]));
       } else if (reqPath === '/support') {
         title = 'Customer Support & Help | IND First Choice';
-        desc = 'Contact IND First Choice sales, dispatch, spare parts, and warranty support on +91 98893 77305.';
+        desc = `Contact IND First Choice sales, dispatch, spare parts, and warranty support on ${DEFAULT_SUPPORT_PHONE}.`;
         extraLdBlocks.push(makeBreadcrumbLd([{ name: 'Home', path: '/' }, { name: 'Support', path: '/support' }]));
       } else if (reqPath.startsWith('/product/')) {
         const slug = decodeURIComponent(reqPath.slice('/product/'.length));
@@ -3993,6 +3995,7 @@ async function startServer() {
     await importMachinewalahCatalog();
     await removeOldProducts();
     await makeDeliveryFree();
+    await updateContactDetails();
     await applyCategoryPhotos();
     await removeSampleOrders();
     await removeSampleTicket();

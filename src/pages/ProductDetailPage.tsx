@@ -21,6 +21,7 @@ import {
 import type { Brand, Category, Product, Review, ServiceabilityResult, SiteSettings, ViewRoute } from '../types.ts';
 import { calcBaseAndGst, calcDiscountPercent, downloadTextFile, formatINR, priceLabel, unitPrice } from '../utils/format.ts';
 import { ProductCard } from '../components/ProductCard.tsx';
+import { DEFAULT_WHATSAPP_NUMBER } from '../utils/contact.ts';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -237,7 +238,7 @@ export function ProductDetailPage({
     }
   };
 
-  const whatsappDigits = (settings.whatsappNumber || '919889377305').replace(/\D/g, '');
+  const whatsappDigits = (settings.whatsappNumber || DEFAULT_WHATSAPP_NUMBER).replace(/\D/g, '');
   const whatsappHref = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
     `Hello IND First Choice, I would like a quote/details for ${product.name} (SKU: ${product.sku}, Model: ${product.modelNumber}).`,
   )}`;

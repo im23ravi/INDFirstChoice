@@ -10,6 +10,7 @@ import {
   reviews,
   siteSettings,
 } from './schema.ts';
+import { DEFAULT_SUPPORT_EMAIL, DEFAULT_SUPPORT_PHONE, DEFAULT_WHATSAPP_NUMBER } from '../utils/contact.ts';
 
 const IMG = {
   hero: '/src/assets/images/hero_construction_machinery_1797526952502.jpg',
@@ -1007,7 +1008,7 @@ async function runSeed(): Promise<void> {
     {
       slug: 'contact-us',
       title: 'Contact & Regional Dispatch Hubs',
-      content: 'Reach IND First Choice customer support, B2B quotations, and dispatch desk anytime.\n\nContact & Dispatch Center:\n- Phone / WhatsApp: +91 98893 77305\n- Sales & B2B Quotations: ravi02552@gmail.com\n- GSTIN: 09AMYPY1484G2Z1\n- Address: 166 B, E-2, KVS, Dada Nagar, Kanpur, Uttar Pradesh, 208022\n- Working Hours: Monday to Saturday, 9:00 AM – 7:00 PM IST',
+      content: 'Reach IND First Choice customer support, B2B quotations, and dispatch desk anytime.\n\nContact & Dispatch Center:\n- Phone / WhatsApp: +91 79914 45004\n- Sales & B2B Quotations: info@indfirstchoice.com\n- GSTIN: 09AMYPY1484G2Z1\n- Address: 166 B, E-2, KVS, Dada Nagar, Kanpur, Uttar Pradesh, 208022\n- Working Hours: Monday to Saturday, 9:00 AM – 7:00 PM IST',
       metaTitle: 'Contact IND First Choice | B2B Sales & Support',
       metaDescription: 'Reach IND First Choice industrial sales, spare parts support, and regional dispatch centers.',
     },
@@ -1062,9 +1063,9 @@ async function runSeed(): Promise<void> {
         brandName: 'IND First Choice',
         legalName: 'IND First Choice (Group of Talwar Industries)',
         gstin: '09AMYPY1484G2Z1',
-        supportEmail: 'ravi02552@gmail.com',
-        supportPhone: '+91 98893 77305',
-        whatsappNumber: '919889377305',
+        supportEmail: DEFAULT_SUPPORT_EMAIL,
+        supportPhone: DEFAULT_SUPPORT_PHONE,
+        whatsappNumber: DEFAULT_WHATSAPP_NUMBER,
         warehouseAddress: '166 B, E-2, KVS, Dada Nagar, Kanpur, Uttar Pradesh, 208022',
         codEnabled: true,
         codMaxOrderInr: 75000,

@@ -43,14 +43,15 @@ import { BulkOrdersPage } from './pages/BulkOrdersPage.tsx';
 import { AccountPage } from './pages/AccountPage.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
 import { AllCategoriesPage, BrandsPage, CmsContentPage, SupportPage, TrackOrderPage } from './pages/InfoPages.tsx';
+import { DEFAULT_SUPPORT_EMAIL, DEFAULT_SUPPORT_PHONE, DEFAULT_WHATSAPP_NUMBER } from './utils/contact.ts';
 
 const DEFAULT_SETTINGS: SiteSettings = {
   brandName: 'IND First Choice',
   legalName: 'IND First Choice (Group of Talwar Industries)',
   gstin: '09AMYPY1484G2Z1',
-  supportEmail: 'ravi02552@gmail.com',
-  supportPhone: '+91 98893 77305',
-  whatsappNumber: '919889377305',
+  supportEmail: DEFAULT_SUPPORT_EMAIL,
+  supportPhone: DEFAULT_SUPPORT_PHONE,
+  whatsappNumber: DEFAULT_WHATSAPP_NUMBER,
   warehouseAddress: '166 B, E-2, KVS, Dada Nagar, Kanpur, Uttar Pradesh, 208022',
   codEnabled: true,
   codMaxOrderInr: 75000,
@@ -502,7 +503,7 @@ export default function App() {
       applyDynamicSeo({
         ...sharedSeo,
         title: 'Customer Support & Help | IND First Choice',
-        description: 'Contact IND First Choice sales, dispatch, spare parts, and warranty support on +91 98893 77305.',
+        description: `Contact IND First Choice sales, dispatch, spare parts, and warranty support on ${DEFAULT_SUPPORT_PHONE}.`,
         canonicalPath: '/support',
       });
       return;

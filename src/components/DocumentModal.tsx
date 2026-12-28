@@ -184,6 +184,7 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
                   <p className="mt-2 font-bold text-xs">{settings.legalName}</p>
                   <p className="text-xs text-neutral-600">{settings.warehouseAddress}</p>
                   <p className="font-mono text-xs text-neutral-700 mt-1">Seller GSTIN: {settings.gstin}</p>
+                  <p className="text-xs text-neutral-600">{settings.supportPhone} · {settings.supportEmail}</p>
                 </div>
                 <div className="text-right">
                   <h2 className="text-xl font-extrabold tracking-tight">
@@ -352,6 +353,7 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
                     <p className="mt-2 font-bold text-xs">{settings.legalName}</p>
                     <p className="text-xs text-neutral-600">{settings.warehouseAddress}</p>
                     <p className="font-mono text-xs text-neutral-700 mt-1">GSTIN: {settings.gstin}</p>
+                    <p className="text-xs text-neutral-600">{settings.supportPhone} · {settings.supportEmail}</p>
                   </div>
                   <div className="text-right">
                     <h2 className="text-xl font-extrabold tracking-tight">DELIVERY CHALLAN</h2>
@@ -481,6 +483,7 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
                   <MachinzoLogo variant="light" />
                   <p className="mt-2 font-bold text-xs">{settings.legalName}</p>
                   <p className="font-mono text-xs text-neutral-600">GSTIN: {settings.gstin}</p>
+                  <p className="text-xs text-neutral-600">{settings.supportPhone} · {settings.supportEmail}</p>
                 </div>
                 <div className="text-right">
                   <h2 className="text-xl font-extrabold">B2B QUOTATION</h2>

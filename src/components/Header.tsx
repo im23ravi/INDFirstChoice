@@ -16,6 +16,7 @@ import type { Category, Product, SiteSettings, UserProfile, ViewRoute } from '..
 import { priceLabel } from '../utils/format.ts';
 import { MachinzoLogo } from './MachinzoLogo.tsx';
 import { SocialLinks } from './SocialLinks.tsx';
+import { telHref } from '../utils/contact.ts';
 
 interface HeaderProps {
   categories: Category[];
@@ -189,7 +190,7 @@ export function Header({
           {/* Right Utility Actions (Phone, Help & Support, Sign In / My Account, Cart) */}
           <div className="flex items-center gap-3 lg:gap-5 shrink-0">
             <a
-              href={`tel:${settings.supportPhone.replace(/\s+/g, '')}`}
+              href={telHref(settings.supportPhone)}
               className="hidden xl:flex items-center gap-2 border-r border-neutral-200 pr-5 text-left hover:opacity-80"
             >
               <Phone className="h-4 w-4 text-[#101419] shrink-0" />

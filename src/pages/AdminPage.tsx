@@ -3854,7 +3854,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                           <input
                             value={moMobile}
                             onChange={(e) => setMoMobile(e.target.value)}
-                            placeholder="e.g. 9889377305"
+                            placeholder="e.g. 9876543210"
                             className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono"
                           />
                         </div>
@@ -5824,8 +5824,12 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                     <input value={settingsDraft.whatsappNumber} onChange={(e) => setSettingsDraft({ ...settingsDraft, whatsappNumber: e.target.value })} className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono" />
                   </div>
                   <div>
-                    <label className="font-bold text-neutral-700">Support Phone & Email</label>
+                    <label className="font-bold text-neutral-700">Support Phone</label>
                     <input value={settingsDraft.supportPhone} onChange={(e) => setSettingsDraft({ ...settingsDraft, supportPhone: e.target.value })} className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2" />
+                  </div>
+                  <div>
+                    <label className="font-bold text-neutral-700">Support Email (new order alerts also come here)</label>
+                    <input type="email" value={settingsDraft.supportEmail} onChange={(e) => setSettingsDraft({ ...settingsDraft, supportEmail: e.target.value })} className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2" />
                   </div>
                   <div>
                     <label className="font-bold text-neutral-700">COD Max Order Limit (INR)</label>
