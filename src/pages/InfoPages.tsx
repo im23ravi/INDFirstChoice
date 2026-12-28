@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, CheckCircle2, Headphones, Package, Search, Truck } from 'lucide-react';
 import type { Brand, Category, CmsPage, SiteSettings, ViewRoute } from '../types.ts';
 import { formatINR } from '../utils/format.ts';
+import { revealOnScroll } from '../utils/motion.ts';
 import { optionalAuthFetch } from '../lib/firebase.ts';
 import { SocialLinks } from '../components/SocialLinks.tsx';
 
@@ -24,7 +25,7 @@ export function AllCategoriesPage({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {categories.map((cat) => (
-            <div key={cat.id} className="rounded-xl border border-neutral-200 bg-[#F5F6F8] p-6 flex flex-col justify-between gap-4">
+            <div key={cat.id} ref={revealOnScroll} className="rounded-xl border border-neutral-200 bg-[#F5F6F8] p-6 flex flex-col justify-between gap-4">
               <div>
                 <div className="flex items-start justify-between gap-4">
                   <div>

@@ -26,7 +26,7 @@ interface CatalogPageProps {
   wishlistIds: number[];
   compareIds: number[];
   onNavigate: (route: ViewRoute) => void;
-  onAddToCart: (product: Product, variantId?: string, qty?: number) => void;
+  onAddToCart: (product: Product, variantId?: string, qty?: number, photo?: HTMLImageElement | null) => void;
   onToggleWishlist: (productId: number) => void;
   onToggleCompare: (productId: number) => void;
   onClearCompare: () => void;

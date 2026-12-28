@@ -45,7 +45,7 @@ interface AccountPageProps {
   onOpenInvoice: (order: Order) => void;
   onOpenCreditNote: (order: Order) => void;
   onOpenQuote: (quote: Quotation) => void;
-  onAddToCart: (product: Product) => void;
+  onAddToCart: (product: Product, variantId?: string, qty?: number, photo?: HTMLImageElement | null) => void;
   onToggleWishlist: (productId: number) => void;
   onToggleCompare: (productId: number) => void;
   onUserUpdated: (user: UserProfile) => void;

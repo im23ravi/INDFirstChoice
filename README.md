@@ -60,6 +60,13 @@ Both are in the admin panel under **Backup & 2-Step Login**.
 - Staff open it from Orders, Returns & Refunds, or Invoices. Customers download it from My Orders. The sales report CSV lists its number, date and amount.
 - Existing databases need the `credit_note_number` and `credit_note_date` columns on `orders` (`npx drizzle-kit push`) before the server starts.
 
+## Store Animations
+
+- Scroll reveals, the photo that flies to the cart and the badge bounce are in `src/utils/motion.ts`. The entrance keyframes are in `src/index.css`. No animation library is used.
+- The home banner moves to the next slide every 5 seconds (`SLIDE_INTERVAL_MS` in `src/pages/HomePage.tsx`) and waits while the mouse is on it.
+- Checkout forms and the admin panel are deliberately not animated.
+- Everything switches off when the visitor's device asks for reduced motion (on Windows: Settings > Accessibility > Visual effects > Animation effects).
+
 ## Testing Checklist
 
 1. **Storefront & Catalog**: Browse categories from the yellow **All Categories** mega menu, test live search autocomplete, filter by brand/capacity/motor power/price, and compare up to 4 products side-by-side.

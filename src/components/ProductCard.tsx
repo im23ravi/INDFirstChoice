@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Heart, ShoppingCart, Wrench } from 'lucide-react';
 import type { Brand, Category, Product } from '../types.ts';
 import { calcDiscountPercent, formatINR, priceLabel } from '../utils/format.ts';
+import { revealOnScroll } from '../utils/motion.ts';
 
 interface ProductCardProps {
   product: Product;
@@ -12,7 +13,7 @@ interface ProductCardProps {
   layout?: 'grid' | 'list';
   showQtyStepper?: boolean;
   onOpenProduct: (slug: string) => void;
-  onAddToCart: (product: Product, variantId?: string, qty?: number) => void;
+  onAddToCart: (product: Product, variantId?: string, qty?: number, photo?: HTMLImageElement | null) => void;
   onToggleWishlist: (productId: number) => void;
   onToggleCompare: (productId: number) => void;
 }
@@ -32,6 +33,7 @@ export function ProductCard({
 }: ProductCardProps) {
   const [imgError, setImgError] = useState(false);
   const [qty, setQty] = useState(1);
+  const photoRef = useRef<HTMLImageElement>(null);
   const onRequest = !(product.sellingPriceInr > 0);
   const discount = onRequest ? 0 : calcDiscountPercent(product.mrpInr, product.sellingPriceInr);
   const inStock = product.stockAvailable > 0;
@@ -41,7 +43,10 @@ export function ProductCard({
 
   if (layout === 'list') {
     return (
-      <div className="flex flex-col sm:flex-row gap-5 rounded-xl border border-neutral-200 bg-white p-4 transition-shadow hover:shadow-md">
+      <div
+        ref={revealOnScroll}
+        className="group flex flex-col sm:flex-row gap-5 rounded-xl border border-neutral-200 bg-white p-4 transition-[translate,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-lg motion-reduce:transition-none"
+      >
         <button
           type="button"
           onClick={() => onOpenProduct(product.slug)}
@@ -49,11 +54,12 @@ export function ProductCard({
         >
           {!imgError && imgSrc ? (
             <img
+              ref={photoRef}
               src={imgSrc}
               alt={product.name}
               referrerPolicy="no-referrer"
               onError={() => setImgError(true)}
-              className="h-full w-full object-contain transition-transform duration-200 hover:scale-[1.03]"
+              className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.07] motion-reduce:transition-none"
             />
           ) : (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#F5F6F8] text-neutral-500 p-4">
@@ -122,7 +128,7 @@ export function ProductCard({
               <button
                 type="button"
                 disabled={!inStock && !onRequest}
-                onClick={() => (onRequest ? onOpenProduct(product.slug) : onAddToCart(product, undefined, qty))}
+                onClick={() => (onRequest ? onOpenProduct(product.slug) : onAddToCart(product, undefined, qty, photoRef.current))}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFC107] px-4 py-2 text-xs font-extrabold text-[#101419] hover:bg-[#E5AC00] disabled:opacity-45 cursor-pointer whitespace-nowrap"
               >
                 {!onRequest && <ShoppingCart className="h-3.5 w-3.5" />}
@@ -136,7 +142,10 @@ export function ProductCard({
   }
 
   return (
-    <div className="group relative flex flex-col justify-between rounded-xl border border-neutral-200 bg-white overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md">
+    <div
+      ref={revealOnScroll}
+      className="group relative flex flex-col justify-between rounded-xl border border-neutral-200 bg-white overflow-hidden transition-[translate,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-lg motion-reduce:transition-none"
+    >
       {/* Top Corner Promo Ribbon + Heart Wishlist */}
       {promoLabel && (
         <span
@@ -166,11 +175,12 @@ export function ProductCard({
         >
           {!imgError && imgSrc ? (
             <img
+              ref={photoRef}
               src={imgSrc}
               alt={product.name}
               referrerPolicy="no-referrer"
               onError={() => setImgError(true)}
-              className="h-full w-full rounded-lg object-contain transition-transform duration-200 group-hover:scale-[1.03]"
+              className="h-full w-full rounded-lg object-contain transition-transform duration-300 group-hover:scale-[1.07] motion-reduce:transition-none"
             />
           ) : (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2 rounded-lg bg-[#F5F6F8] text-neutral-500 p-4">
@@ -261,7 +271,7 @@ export function ProductCard({
           <button
             type="button"
             disabled={!inStock && !onRequest}
-            onClick={() => (onRequest ? onOpenProduct(product.slug) : onAddToCart(product, undefined, qty))}
+            onClick={() => (onRequest ? onOpenProduct(product.slug) : onAddToCart(product, undefined, qty, photoRef.current))}
             className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FFC107] px-3 py-2 text-xs font-extrabold text-[#101419] hover:bg-[#E5AC00] disabled:opacity-45 transition-colors cursor-pointer whitespace-nowrap"
           >
             {!onRequest && <ShoppingCart className="h-3.5 w-3.5" />}

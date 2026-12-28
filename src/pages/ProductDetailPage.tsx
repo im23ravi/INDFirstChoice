@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronRight,
@@ -34,7 +34,7 @@ interface ProductDetailPageProps {
   isWishlisted: boolean;
   compareIds: number[];
   onNavigate: (route: ViewRoute) => void;
-  onAddToCart: (product: Product, variantId?: string, qty?: number) => void;
+  onAddToCart: (product: Product, variantId?: string, qty?: number, photo?: HTMLImageElement | null) => void;
   onBuyNow: (product: Product, variantId?: string, qty?: number) => void;
   onToggleWishlist: (productId: number) => void;
   onToggleCompare: (productId: number) => void;
@@ -66,6 +66,7 @@ export function ProductDetailPage({
 }: ProductDetailPageProps) {
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
+  const mainPhotoRef = useRef<HTMLImageElement>(null);
   const [zoomed, setZoomed] = useState(false);
   const [showVideoTab, setShowVideoTab] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState(firstVariantId(product));
@@ -315,6 +316,7 @@ export function ProductDetailPage({
               </div>
             ) : (
               <img
+                ref={mainPhotoRef}
                 src={currentImg}
                 alt={product.name}
                 referrerPolicy="no-referrer"
@@ -453,7 +455,7 @@ export function ProductDetailPage({
               <button
                 type="button"
                 disabled={activeStock <= 0}
-                onClick={() => onAddToCart(product, selectedVariantId, qty)}
+                onClick={() => onAddToCart(product, selectedVariantId, qty, mainPhotoRef.current)}
                 className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-[#FFC107] px-4 py-2.5 text-sm font-extrabold text-[#101419] hover:bg-[#E5AC00] disabled:opacity-45 cursor-pointer"
               >
                 <ShoppingCart className="h-4 w-4" />
