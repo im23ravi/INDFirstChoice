@@ -15,7 +15,6 @@ import {
   cmsPages,
   coupons,
   orders,
-  phoneOtps,
   products,
   quotations,
   reviews,
@@ -31,9 +30,7 @@ import { applyCategoryPhotos } from './src/db/category-photos.ts';
 import { importMachinewalahCatalog, removeOldProducts } from './src/db/machinewalah-import.ts';
 import {
   createAdminSessionToken,
-  createCustomerSessionToken,
   createTwoFactorProof,
-  getOrCreatePhoneUser,
   hasPermission,
   isOwnerEmail,
   optionalAuth,
@@ -121,11 +118,15 @@ import {
   restoreBackup,
   uploadPath,
 } from './src/lib/backup.ts';
-import { isTestMode } from './src/lib/runtime.ts';
+import { isProduction, isTestMode } from './src/lib/runtime.ts';
 import { unitPrice, validateGstin } from './src/utils/format.ts';
 import type { ProductVariant } from './src/types.ts';
 import { canonicalState, computeOrderGst } from './src/utils/gst.ts';
-import { normalizeIndianPhone, sendOtpSms, smsConfigured } from './src/lib/sms.ts';
+import { normalizeIndianPhone } from './src/lib/phone.ts';
+import { loginChannel, recentDeliveries } from './src/lib/login-code.ts';
+import { whatsappSettings } from './src/lib/whatsapp.ts';
+import { loginCodeRoutes } from './src/routes/login-code.ts';
+import { sameOrigin } from './src/middleware/same-origin.ts';
 import { encodeOrderMetaNotes } from './src/utils/challan.ts';
 
 dotenv.config();
@@ -134,7 +135,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env['PORT'] || 3000);
-const IS_PRODUCTION = process.env['NODE_ENV'] === 'production' || process.argv.includes('--production');
+// SERVE_BUILT_SITE is for a packaged test copy, which has no Vite but is not production either
+const SERVE_BUILT_SITE = isProduction() || process.env['SERVE_BUILT_SITE'] === 'true';
 
 /** Sends a message meant for the user as is, and hides anything unexpected behind `fallback`. */
 function sendError(res: Response, err: unknown, fallback: string) {
@@ -324,7 +326,8 @@ const SENT_STATUSES: readonly string[] = ['shipped', 'in_transit', 'delivered', 
 
 async function startServer() {
   const app = express();
-  app.set('trust proxy', 1);
+  // How many proxies stand in front of the server. Wrong, and every visitor shares one address in the rate limits.
+  app.set('trust proxy', Number(process.env['TRUST_PROXY_HOPS'] || 1));
 
   // Security headers
   app.use((_req, res, next) => {
@@ -365,6 +368,7 @@ async function startServer() {
     }
   });
 
+  app.use('/api', sameOrigin);
   app.use(express.json({ limit: '4mb' }));
 
   app.post('/api/webhooks/phonepe', async (req, res) => {
@@ -554,6 +558,7 @@ async function startServer() {
         reviews: allReviews,
         settings: config,
         paymentGateways: availableGateways(),
+        loginChannel: loginChannel(),
       });
     } catch (err) {
       console.error('Bootstrap error:', err);
@@ -1103,153 +1108,9 @@ async function startServer() {
     }
   });
 
-  // ==================== MOBILE OTP AUTHENTICATION ROUTES ====================
-  app.post('/api/auth/otp/send', rateLimit(8, 120_000), async (req, res) => {
-    try {
-      const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone : '';
-      const normalizedPhone = normalizeIndianPhone(rawPhone);
-      if (!normalizedPhone) {
-        res.status(400).json({ error: 'Please enter a valid 10-digit Indian mobile number.' });
-        return;
-      }
-      if (!smsConfigured() && !isTestMode()) {
-        res.status(503).json({ error: 'OTP login is not available right now. Please try again later or contact support.' });
-        return;
-      }
-
-      // Enforce 30-second resend cooldown per mobile number
-      const recent = await db
-        .select({ id: phoneOtps.id, createdAt: phoneOtps.createdAt })
-        .from(phoneOtps)
-        .where(eq(phoneOtps.phone, normalizedPhone))
-        .orderBy(desc(phoneOtps.createdAt))
-        .limit(1);
-
-      if (recent.length > 0 && Date.now() - recent[0].createdAt.getTime() < 30_000) {
-        const waitSec = Math.ceil((30_000 - (Date.now() - recent[0].createdAt.getTime())) / 1000);
-        res.status(429).json({ error: `Please wait ${waitSec}s before requesting another OTP.` });
-        return;
-      }
-
-      // Invalidate any older unconsumed OTPs for this phone number
-      await db
-        .update(phoneOtps)
-        .set({ consumedAt: new Date() })
-        .where(and(eq(phoneOtps.phone, normalizedPhone), isNull(phoneOtps.consumedAt)));
-
-      const otp = String(crypto.randomInt(100000, 1_000_000));
-      const { hash, salt } = hashPasscode(otp);
-      const expiresAt = new Date(Date.now() + 5 * 60_000);
-
-      await db.insert(phoneOtps).values({
-        phone: normalizedPhone,
-        otpHash: hash,
-        otpSalt: salt,
-        attempts: 0,
-        expiresAt,
-      });
-
-      const smsResult = await sendOtpSms(normalizedPhone, otp);
-
-      if (smsResult.mode === 'live') {
-        res.json({
-          sent: true,
-          mode: 'live',
-          phone: normalizedPhone,
-          expiresInSec: 300,
-        });
-        return;
-      }
-
-      // Reached only in test mode, where the OTP is shown on screen
-      res.json({
-        sent: true,
-        mode: 'sandbox',
-        phone: normalizedPhone,
-        expiresInSec: 300,
-        previewOtp: otp,
-      });
-    } catch (err) {
-      console.error('Send OTP error:', err);
-      res.status(500).json({ error: 'Unable to send OTP right now. Please try again.' });
-    }
-  });
-
-  app.post('/api/auth/otp/verify', rateLimit(15, 120_000), async (req, res) => {
-    try {
-      const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone : '';
-      const rawOtp = typeof req.body?.otp === 'string' ? req.body.otp.trim() : '';
-      const normalizedPhone = normalizeIndianPhone(rawPhone);
-      if (!normalizedPhone) {
-        res.status(400).json({ error: 'Invalid mobile number.' });
-        return;
-      }
-      if (!/^\d{6}$/.test(rawOtp)) {
-        res.status(400).json({ error: 'Please enter a valid 6-digit OTP.' });
-        return;
-      }
-
-      const activeOtps = await db
-        .select()
-        .from(phoneOtps)
-        .where(and(eq(phoneOtps.phone, normalizedPhone), isNull(phoneOtps.consumedAt)))
-        .orderBy(desc(phoneOtps.createdAt))
-        .limit(1);
-
-      if (activeOtps.length === 0) {
-        res.status(400).json({ error: 'No active OTP found. Please request a new OTP.' });
-        return;
-      }
-
-      const otpRow = activeOtps[0];
-      if (Date.now() > otpRow.expiresAt.getTime()) {
-        await db.update(phoneOtps).set({ consumedAt: new Date() }).where(eq(phoneOtps.id, otpRow.id));
-        res.status(400).json({ error: 'OTP has expired. Please request a new OTP.' });
-        return;
-      }
-
-      if (otpRow.attempts >= 5) {
-        await db.update(phoneOtps).set({ consumedAt: new Date() }).where(eq(phoneOtps.id, otpRow.id));
-        res.status(429).json({ error: 'Too many invalid attempts. Please request a new OTP.' });
-        return;
-      }
-
-      const isValid = verifyScrypt(rawOtp, otpRow.otpHash, otpRow.otpSalt);
-      if (!isValid) {
-        const nextAttempts = otpRow.attempts + 1;
-        await db
-          .update(phoneOtps)
-          .set({
-            attempts: nextAttempts,
-            ...(nextAttempts >= 5 ? { consumedAt: new Date() } : {}),
-          })
-          .where(eq(phoneOtps.id, otpRow.id));
-        const remaining = Math.max(0, 5 - nextAttempts);
-        res.status(400).json({
-          error:
-            remaining > 0
-              ? `Incorrect OTP. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
-              : 'Too many invalid attempts. Please request a new OTP.',
-        });
-        return;
-      }
-
-      // Consume OTP so it can only be used once
-      await db.update(phoneOtps).set({ consumedAt: new Date() }).where(eq(phoneOtps.id, otpRow.id));
-
-      const { user: dbUser, isNewUser } = await getOrCreatePhoneUser(normalizedPhone);
-      const token = createCustomerSessionToken(dbUser.id, dbUser.phone || normalizedPhone);
-
-      res.json({
-        token,
-        user: dbUser,
-        isNewUser,
-      });
-    } catch (err) {
-      console.error('Verify OTP error:', err);
-      res.status(500).json({ error: 'Unable to verify OTP right now. Please try again.' });
-    }
-  });
+  // ==================== LOGIN WITH A CODE ON WHATSAPP ====================
+  app.post('/api/auth/otp/verify', rateLimit(15, 120_000));
+  app.use(loginCodeRoutes());
 
   // ==================== CUSTOMER ACCOUNT ROUTES ====================
   app.get('/api/account/me', requireAuth, async (req: AuthRequest, res) => {
@@ -1639,6 +1500,15 @@ async function startServer() {
       res.json({ reset: true });
     } catch (err) {
       sendError(res, err, 'Unable to reset 2-step login.');
+    }
+  });
+
+  // ==================== WHATSAPP LOGIN STATUS (full admins only, see mayUseAdminRoute) ====================
+  app.get('/api/admin/whatsapp-login', requireAdmin, async (_req, res) => {
+    try {
+      res.json({ channel: loginChannel(), settings: whatsappSettings(), deliveries: await recentDeliveries() });
+    } catch (err) {
+      sendError(res, err, 'Unable to load the WhatsApp login status.');
     }
   });
 
@@ -4082,7 +3952,7 @@ async function startServer() {
     return htmlOut;
   };
 
-  if (!IS_PRODUCTION) {
+  if (!SERVE_BUILT_SITE) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -4137,7 +4007,7 @@ async function startServer() {
   };
   setInterval(checkPhonePe, 60_000).unref();
   checkPhonePe();
-  if (isTestMode()) console.warn('APP_TEST_MODE is on: payments and OTP are simulated. Never use this on a live site.');
+  if (isTestMode()) console.warn('APP_TEST_MODE is on: payments are simulated. Never use this on a live site.');
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`IND First Choice server listening on http://0.0.0.0:${PORT}`);

@@ -237,7 +237,7 @@ export function AccountPage({
             <User className="h-10 w-10 mx-auto text-[#101419]" />
             <h1 className="text-2xl font-extrabold text-[#101419]">Customer Account & GST Portal</h1>
             <p className="text-sm text-neutral-600">
-              Sign in with your mobile number OTP to view your machinery orders, download GST invoices, add your email ID, and manage warehouse addresses.
+              Sign in with a code on WhatsApp to view your machinery orders, download GST invoices, add your email ID, and manage warehouse addresses.
             </p>
             <div className="flex flex-wrap justify-center gap-3">
               <button
@@ -245,7 +245,7 @@ export function AccountPage({
                 onClick={onSignIn}
                 className="rounded-lg bg-[#FFC107] px-6 py-3 text-sm font-extrabold text-[#101419] hover:bg-[#E5AC00] cursor-pointer"
               >
-                Sign In with Mobile OTP
+                Sign In with WhatsApp
               </button>
               <button
                 type="button"
@@ -435,7 +435,7 @@ export function AccountPage({
                       {isPhoneLoginUser && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
                           <ShieldCheck className="h-3.5 w-3.5" />
-                          OTP Verified
+                          Verified
                         </span>
                       )}
                     </label>

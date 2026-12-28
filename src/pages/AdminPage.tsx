@@ -24,6 +24,7 @@ import {
   ImagePlus,
   LayoutDashboard,
   Lock,
+  MessageCircle,
   MessageSquare,
   Package,
   Pencil,
@@ -62,6 +63,7 @@ import type {
 } from '../types.ts';
 import { authFetch, setInMemoryAdminToken, setTwoFactorProof } from '../lib/firebase.ts';
 import { AdminSecurityPanel } from '../components/AdminSecurityPanel.tsx';
+import { AdminWhatsAppLoginPanel } from '../components/AdminWhatsAppLoginPanel.tsx';
 import { AdminOrderDetails } from '../components/AdminOrderDetails.tsx';
 import { StateSelect } from '../components/StateSelect.tsx';
 import { formatINR, priceLabel, unitPrice } from '../utils/format.ts';
@@ -167,7 +169,8 @@ type AdminSection =
   | 'reports'
   | 'settings'
   | 'audit_logs'
-  | 'security';
+  | 'security'
+  | 'whatsapp_login';
 
 const RBAC_PERMISSION_OPTIONS: Array<{ key: string; label: string }> = [
   { key: 'products', label: 'Products & Catalog' },
@@ -1082,12 +1085,14 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
         { id: 'reports', label: 'Reports', icon: BarChart3 },
         { id: 'settings', label: 'Website Settings', icon: Settings },
         { id: 'security', label: 'Backup & 2-Step Login', icon: Lock },
+        { id: 'whatsapp_login', label: 'WhatsApp Login', icon: MessageCircle },
         { id: 'audit_logs', label: 'Security & Audit Logs', icon: ShieldCheck },
       ],
     },
   ];
 
   const canSee = (id: AdminSection) => {
+    if (id === 'whatsapp_login') return authStatus.role === 'admin';
     const needed = SECTION_PERMISSION[id];
     const granted = authStatus.permissions || [];
     return !needed || authStatus.role === 'admin' || granted.includes('all') || granted.includes(needed);
@@ -1339,10 +1344,10 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
             <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900">
               TEST MODE:{' '}
               {data.integrations.paymentMode === 'live'
-                ? 'OTPs are shown on screen, but live payment keys are set, so payments take REAL money.'
+                ? 'live payment keys are set, so payments take REAL money.'
                 : data.integrations.paymentMode === 'test'
-                  ? "payments use the gateway's test keys, so no real money is taken. OTPs are shown on screen."
-                  : 'payments and OTP are simulated.'}{' '}
+                  ? "payments use the gateway's test keys, so no real money is taken."
+                  : 'payments are simulated.'}{' '}
               Turn off APP_TEST_MODE before going live.
             </div>
           )}
@@ -4946,7 +4951,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                         Customers, Employees & Role-Based Access Control
                       </h2>
                       <p className="text-neutral-500 mt-0.5">
-                        Create team members or customers, assign roles, and control module permissions. Users sign in using their Email (Google) or Mobile OTP.
+                        Create team members or customers, assign roles, and control module permissions. Users sign in using their Email (Google) or a code on WhatsApp.
                       </p>
                     </div>
                     <button
@@ -5001,7 +5006,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                           />
                         </div>
                         <div className="space-y-1">
-                          <label className="font-bold text-[#101419]">Mobile Number (OTP Login)</label>
+                          <label className="font-bold text-[#101419]">Mobile Number (WhatsApp Login)</label>
                           <input
                             type="tel"
                             value={newUserForm.phone}
@@ -5753,6 +5758,8 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
               }}
             />
           )}
+
+          {data && section === 'whatsapp_login' && <AdminWhatsAppLoginPanel />}
 
           {data && section === 'audit_logs' && (
             <div className="space-y-4 text-xs">

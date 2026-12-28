@@ -11,7 +11,8 @@ export const logOut = () => signOut(auth);
 
 // Sign-in tokens survive a page refresh. The admin one ends with the browser tab.
 const ADMIN_KEY = 'ifc_admin_token';
-const USER_KEY = 'ifc_user_token';
+// Only a note that a login cookie exists. The login itself is in an httpOnly cookie that this code can't read.
+const PHONE_SESSION_KEY = 'ifc_phone_session';
 const TWO_FACTOR_KEY = 'ifc_admin_2fa';
 
 function readToken(kind: 'localStorage' | 'sessionStorage', key: string): string | null {
@@ -32,7 +33,8 @@ function writeToken(kind: 'localStorage' | 'sessionStorage', key: string, token:
 }
 
 let inMemoryAdminToken: string | null = readToken('sessionStorage', ADMIN_KEY);
-let inMemoryUserToken: string | null = readToken('localStorage', USER_KEY);
+let phoneSession = readToken('localStorage', PHONE_SESSION_KEY) === '1';
+writeToken('localStorage', 'ifc_user_token', null); // older versions kept the login itself here
 
 export function setInMemoryAdminToken(token: string | null) {
   inMemoryAdminToken = token;
@@ -51,13 +53,20 @@ export function getInMemoryAdminToken(): string | null {
   return inMemoryAdminToken;
 }
 
-export function setInMemoryUserToken(token: string | null) {
-  inMemoryUserToken = token;
-  writeToken('localStorage', USER_KEY, token);
+export function setPhoneSession(active: boolean) {
+  phoneSession = active;
+  writeToken('localStorage', PHONE_SESSION_KEY, active ? '1' : null);
 }
 
-export function getInMemoryUserToken(): string | null {
-  return inMemoryUserToken;
+export function hasPhoneSession(): boolean {
+  return phoneSession;
+}
+
+/** Removes the login cookie. */
+export async function endPhoneSession() {
+  setPhoneSession(false);
+  const res = await fetch('/api/auth/logout', { method: 'POST' });
+  if (!res.ok) throw new Error('Unable to sign out. Please try again.');
 }
 
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
@@ -67,8 +76,8 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
 
   if (inMemoryAdminToken && input.startsWith('/api/admin/')) {
     headers.set('Authorization', `Bearer ${inMemoryAdminToken}`);
-  } else if (inMemoryUserToken) {
-    headers.set('Authorization', `Bearer ${inMemoryUserToken}`);
+  } else if (phoneSession) {
+    // the browser adds the login cookie
   } else if (user) {
     const token = await user.getIdToken();
     headers.set('Authorization', `Bearer ${token}`);
@@ -90,8 +99,8 @@ export async function optionalAuthFetch(input: string, init: RequestInit = {}): 
   const user = auth.currentUser;
   const headers = new Headers(init.headers);
 
-  if (inMemoryUserToken) {
-    headers.set('Authorization', `Bearer ${inMemoryUserToken}`);
+  if (phoneSession) {
+    // the browser adds the login cookie
   } else if (user) {
     const token = await user.getIdToken();
     headers.set('Authorization', `Bearer ${token}`);
