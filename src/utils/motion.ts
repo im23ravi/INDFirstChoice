@@ -3,7 +3,7 @@ const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
 /** Marks the header's cart icon, where the product photo lands. */
 export const CART_ICON_ID = 'header-cart-icon';
 
-function motionAllowed(): boolean {
+export function motionAllowed(): boolean {
   return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 

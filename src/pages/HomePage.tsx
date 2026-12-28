@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   FileText,
@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import type { Banner, Brand, Category, Product, Review, ViewRoute } from '../types.ts';
 import { ProductCard } from '../components/ProductCard.tsx';
-import { revealOnScroll } from '../utils/motion.ts';
+import { motionAllowed, revealOnScroll } from '../utils/motion.ts';
+
+const SLIDE_INTERVAL_MS = 5000;
 
 interface HomePageProps {
   categories: Category[];
@@ -41,7 +43,8 @@ export function HomePage({
   onToggleCompare,
 }: HomePageProps) {
   const [heroSlide, setHeroSlide] = useState(0);
-  // Slide photos are heavy, so each one is fetched only when its slide is opened
+  const [heroPaused, setHeroPaused] = useState(false);
+  // Slide photos are heavy, so each one is fetched only when its slide is next or opened
   const [openedSlides, setOpenedSlides] = useState([0]);
   const [loadedSlides, setLoadedSlides] = useState<number[]>([]);
   const [shownPhoto, setShownPhoto] = useState(0);
@@ -82,13 +85,28 @@ export function HomePage({
     },
   ];
 
-  const currentSlide = heroSlides[heroSlide] || heroSlides[0];
-
   const openSlide = (idx: number) => {
     setHeroSlide(idx);
     setOpenedSlides((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
     if (loadedSlides.includes(idx)) setShownPhoto(idx);
   };
+
+  const nextSlide = (heroSlide + 1) % heroSlides.length;
+  const currentPhotoLoaded = loadedSlides.includes(heroSlide);
+  const nextPhotoLoaded = loadedSlides.includes(nextSlide);
+
+  // Slides move on by themselves, starting over whenever one is opened by hand.
+  // The next photo is fetched during the wait, and the slide holds until it is there.
+  useEffect(() => {
+    if (heroPaused || !currentPhotoLoaded || !motionAllowed()) return;
+    if (!nextPhotoLoaded) {
+      setOpenedSlides((prev) => (prev.includes(nextSlide) ? prev : [...prev, nextSlide]));
+    }
+    const timer = setInterval(() => {
+      if (nextPhotoLoaded && !document.hidden) openSlide(nextSlide);
+    }, SLIDE_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [heroSlide, heroPaused, currentPhotoLoaded, nextPhotoLoaded]);
 
   // The previous photo stays until the new one can fade in complete
   const handlePhotoReady = (idx: number) => {
@@ -122,7 +140,11 @@ export function HomePage({
   return (
     <div className="bg-white">
       {/* Diagonal Dark & Yellow Industrial Hero Banner matching Screenshot */}
-      <section className="relative bg-[#101419] text-white overflow-hidden">
+      <section
+        className="relative bg-[#101419] text-white overflow-hidden"
+        onPointerEnter={(e) => e.pointerType === 'mouse' && setHeroPaused(true)}
+        onPointerLeave={() => setHeroPaused(false)}
+      >
         <div className="relative mx-auto max-w-[1440px] min-h-[380px] lg:min-h-[430px] flex items-center">
           {/* Right Machinery Backdrop */}
           <div className="absolute inset-0 lg:left-[38%]">
@@ -158,15 +180,36 @@ export function HomePage({
 
           {/* Hero Content */}
           <div className="relative z-10 w-full lg:w-[56%] px-6 lg:px-12 py-12 space-y-5">
-            <div key={`headline-${heroSlide}`} className="rise-in flex items-stretch gap-4">
-              <div className="w-1.5 rounded-full bg-[#FFC107] shrink-0" />
-              <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold leading-[1.15] tracking-tight text-white [text-wrap:balance]">
-                {currentSlide.headlineMain}{' '}
-                <span className="text-[#FFC107]">{currentSlide.headlineAccent}</span>
-              </h1>
+            {/* Every slide's text shares one grid cell, so the banner keeps the height of the longest one */}
+            <div className="grid">
+              {heroSlides.map((slide, idx) => {
+                const Headline = idx === heroSlide ? 'h1' : 'div';
+                return (
+                  <div
+                    key={idx}
+                    className={`[grid-area:1/1] flex items-stretch gap-4 self-end ${idx === heroSlide ? 'rise-in' : 'invisible'}`}
+                  >
+                    <div className="w-1.5 rounded-full bg-[#FFC107] shrink-0" />
+                    <Headline className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold leading-[1.15] tracking-tight text-white [text-wrap:balance]">
+                      {slide.headlineMain} <span className="text-[#FFC107]">{slide.headlineAccent}</span>
+                    </Headline>
+                  </div>
+                );
+              })}
             </div>
 
-            <p key={`sub-${heroSlide}`} className="rise-in [animation-delay:120ms] text-xs sm:text-sm font-medium text-neutral-300 pl-5">{currentSlide.sub}</p>
+            <div className="grid">
+              {heroSlides.map((slide, idx) => (
+                <p
+                  key={idx}
+                  className={`[grid-area:1/1] text-xs sm:text-sm font-medium text-neutral-300 pl-5 ${
+                    idx === heroSlide ? 'rise-in [animation-delay:120ms]' : 'invisible'
+                  }`}
+                >
+                  {slide.sub}
+                </p>
+              ))}
+            </div>
 
             {/* 4 Trust Badges Row */}
             <div className="rise-in [animation-delay:240ms] pl-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-neutral-200 pt-1">
@@ -184,22 +227,31 @@ export function HomePage({
               </span>
             </div>
 
-            <div key={`cta-${heroSlide}`} className="rise-in [animation-delay:360ms] pl-5 pt-2 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => handleTarget(currentSlide.target)}
-                className="inline-flex items-center gap-2 rounded-full bg-[#FFC107] px-7 py-3 text-sm font-extrabold text-[#101419] hover:bg-[#E5AC00] transition-colors cursor-pointer"
-              >
-                <span>{currentSlide.cta}</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate({ name: 'bulk-orders' })}
-                className="inline-flex items-center gap-2 rounded-full border border-neutral-500 bg-black/30 px-5 py-3 text-xs font-bold text-white hover:border-[#FFC107] hover:text-[#FFC107] cursor-pointer"
-              >
-                Request Bulk Quote
-              </button>
+            <div className="grid">
+              {heroSlides.map((slide, idx) => (
+                <div
+                  key={idx}
+                  className={`[grid-area:1/1] pl-5 pt-2 flex flex-wrap items-center content-start gap-3 ${
+                    idx === heroSlide ? 'rise-in [animation-delay:360ms]' : 'invisible'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleTarget(slide.target)}
+                    className="inline-flex items-center gap-2 rounded-full bg-[#FFC107] px-7 py-3 text-sm font-extrabold text-[#101419] hover:bg-[#E5AC00] transition-colors cursor-pointer"
+                  >
+                    <span>{slide.cta}</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate({ name: 'bulk-orders' })}
+                    className="inline-flex items-center gap-2 rounded-full border border-neutral-500 bg-black/30 px-5 py-3 text-xs font-bold text-white hover:border-[#FFC107] hover:text-[#FFC107] cursor-pointer"
+                  >
+                    Request Bulk Quote
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
 

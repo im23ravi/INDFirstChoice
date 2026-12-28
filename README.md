@@ -49,6 +49,7 @@ Both are in the admin panel under **Backup & 2-Step Login**.
 ## Store Animations
 
 - Scroll reveals, the photo that flies to the cart and the badge bounce are in `src/utils/motion.ts`. The entrance keyframes are in `src/index.css`. No animation library is used.
+- The home banner moves to the next slide every 5 seconds (`SLIDE_INTERVAL_MS` in `src/pages/HomePage.tsx`) and waits while the mouse is on it.
 - Checkout forms and the admin panel are deliberately not animated.
 - Everything switches off when the visitor's device asks for reduced motion (on Windows: Settings > Accessibility > Visual effects > Animation effects).
 
