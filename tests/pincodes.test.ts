@@ -66,3 +66,16 @@ test('delivery dates skip Sundays', () => {
   assert.equal(deliveryDates('1–2 business days', saturday), '4 Jan – 5 Jan');
   assert.equal(deliveryDates('soon', saturday), 'soon');
 });
+
+test('delivery days are counted from Kanpur', async () => {
+  for (const [pin, days] of [
+    ['208012', '2–3'],
+    ['226001', '3–4'],
+    ['110001', '4–6'],
+    ['400001', '6–8'],
+    ['781001', '8–10'],
+    ['744101', '10–21'],
+  ]) {
+    assert.equal((await checkPinServiceability(pin)).estimatedDays, `${days} business days`, pin);
+  }
+});

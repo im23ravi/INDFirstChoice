@@ -65,7 +65,7 @@ Both are in the admin panel under **Backup & 2-Step Login**.
 - The header (`src/components/DeliveryPinPicker.tsx`) asks for a PIN code and shows its city, state and delivery dates. It is kept in the browser and used on product pages and as the first value at checkout.
 - `src/lib/pincodes.json` has the city and state of about 19,500 PIN codes. Source: India Post / data.gov.in (Government Open Data License - India), through the MIT-licensed npm package `india-pincode` 2.5.9. The city is the district under its everyday name. About 100 PIN codes without a usable district in the source got the one of their neighbours.
 - With `DELHIVERY_API_TOKEN`, Delhivery decides whether a PIN code is served and has COD. Without it every known PIN code counts as served.
-- Delivery days come from `PIN_PREFIX_MAP` in `src/lib/logistics.ts`, by the first two digits. They are estimates, not courier data.
+- Delivery days are set per state in `DAYS_BY_STATE` in `src/lib/logistics.ts`, counted by road from Kanpur. They are estimates, not courier data.
 
 ## Store Animations
 
