@@ -170,6 +170,7 @@ export interface Order {
   invoiceDate?: string | null;
   refundAmountInr?: number;
   refundReference?: string;
+  paymentGateway?: string;
   razorpayOrderId: string;
   razorpayPaymentId: string;
   orderStatus: string;
@@ -335,6 +336,7 @@ export type ViewRoute =
   | { name: 'cart' }
   | { name: 'checkout' }
   | { name: 'order-confirmation'; order: Order }
+  | { name: 'payment-return'; paymentRef: string }
   | { name: 'account'; tab?: 'profile' | 'orders' | 'addresses' | 'wishlist' | 'tickets' | 'quotations' }
   | { name: 'bulk-orders'; prefillProduct?: string }
   | { name: 'track-order'; initialOrderNumber?: string }

@@ -150,7 +150,7 @@ export function Footer({ categories, settings, onNavigate }: FooterProps) {
         <div className="border-t border-neutral-800 bg-black/30">
           <div className="mx-auto max-w-[1440px] px-4 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-500">
             <span>© {new Date().getFullYear()} IND First Choice. All rights reserved.</span>
-            <span>Razorpay Verified Payments · Delhivery Logistics · GST Compliant Billing</span>
+            <span>Secure Online Payments · Delhivery Logistics · GST Compliant Billing</span>
           </div>
         </div>
       </footer>

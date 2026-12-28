@@ -214,10 +214,13 @@ export const orders = pgTable('orders', {
   totalInr: integer('total_inr').notNull(),
   advancePaidInr: integer('advance_paid_inr').notNull().default(0),
   codBalanceInr: integer('cod_balance_inr').notNull().default(0),
-  paymentMethod: text('payment_method').notNull().default('razorpay'), // razorpay | cod
+  paymentMethod: text('payment_method').notNull().default('razorpay'), // razorpay | phonepe | cod | cash | upi | card | bank_transfer
+  paymentGateway: text('payment_gateway').notNull().default('razorpay'), // razorpay | phonepe: takes the online payment, also the COD advance
   paymentStatus: text('payment_status').notNull().default('pending'), // pending | paid | failed | cod_advance_pending | cod_pending | cod_settled | refund_pending | refund_processing | refunded
+  // The two razorpay_* columns hold the references of whichever gateway the order uses
   razorpayOrderId: text('razorpay_order_id').notNull().default(''),
   razorpayPaymentId: text('razorpay_payment_id').notNull().default(''),
+  paymentUrl: text('payment_url').notNull().default(''), // PhonePe page of the payment in razorpay_order_id
   stockState: text('stock_state').notNull().default('reserved'), // none | reserved | released | shipped | restocked | damaged
   invoiceNumber: text('invoice_number').notNull().default(''), // assigned once, in sequence, at dispatch or on request
   invoiceDate: timestamp('invoice_date'),

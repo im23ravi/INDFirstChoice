@@ -35,6 +35,8 @@ import { HomePage } from './pages/HomePage.tsx';
 import { CatalogPage } from './pages/CatalogPage.tsx';
 import { ProductDetailPage } from './pages/ProductDetailPage.tsx';
 import { CartCheckoutPage, OrderConfirmationPage } from './pages/CartCheckoutPage.tsx';
+import { PaymentReturnPage } from './pages/PaymentReturnPage.tsx';
+import type { PaymentGateway } from './lib/gateways.ts';
 import { BulkOrdersPage } from './pages/BulkOrdersPage.tsx';
 import { AccountPage } from './pages/AccountPage.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
@@ -121,6 +123,7 @@ function getInitialRouteFromUrl(): ViewRoute {
   if (rawPath === '/categories') return { name: 'categories' };
   if (rawPath === '/brands') return { name: 'brands' };
   if (rawPath === '/cart') return { name: 'cart' };
+  if (rawPath === '/payment-return') return { name: 'payment-return', paymentRef: params.get('ref') || '' };
   if (rawPath === '/checkout') return { name: 'checkout' };
   if (rawPath === '/account') return { name: 'account' };
   if (rawPath === '/bulk-orders') return { name: 'bulk-orders' };
@@ -171,6 +174,8 @@ function routeToPath(route: ViewRoute): string {
       return '/cart';
     case 'checkout':
       return '/checkout';
+    case 'payment-return':
+      return `/payment-return?ref=${encodeURIComponent(route.paymentRef)}`;
     case 'order-confirmation':
       return '/checkout';
     case 'account':
@@ -200,6 +205,7 @@ export default function App() {
   const [cmsPages, setCmsPages] = useState<CmsPage[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
+  const [gateways, setGateways] = useState<PaymentGateway[]>([]);
 
   const [user, setUser] = useState<UserProfile | null>(null);
   const [cart, setCart] = useState<CartItem[]>(() => loadLocal<CartItem[]>('machinzo_cart', []));
@@ -233,6 +239,7 @@ export default function App() {
       setCmsPages(data.cmsPages || []);
       setReviews(data.reviews || []);
       if (data.settings) setSettings(data.settings);
+      setGateways(data.paymentGateways || []);
       setLoadError('');
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to connect to IND First Choice catalog.');
@@ -497,7 +504,7 @@ export default function App() {
       return;
     }
 
-    const isPrivate = ['admin', 'cart', 'checkout', 'account', 'order-confirmation'].includes(route.name);
+    const isPrivate = ['admin', 'cart', 'checkout', 'account', 'order-confirmation', 'payment-return'].includes(route.name);
     if (isPrivate) {
       applyDynamicSeo({
         ...sharedSeo,
@@ -795,12 +802,24 @@ export default function App() {
             cart={cart}
             user={user}
             settings={settings}
+            gateways={gateways}
             onUpdateQty={updateCartQty}
             onRemoveItem={removeFromCart}
             onClearCart={() => setCart([])}
             onNavigate={navigate}
             onSignIn={handleOpenSignIn}
             onOpenInvoice={(order) => setDocModal({ type: 'invoice', order })}
+          />
+        )}
+
+        {route.name === 'payment-return' && (
+          <PaymentReturnPage
+            paymentRef={route.paymentRef}
+            onPaid={(order) => {
+              setCart([]);
+              navigate({ name: 'order-confirmation', order });
+            }}
+            onNavigate={navigate}
           />
         )}
 

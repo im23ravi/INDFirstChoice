@@ -44,6 +44,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import type { PaymentMode } from '../lib/gateways.ts';
 import type {
   Banner,
   Brand,
@@ -124,8 +125,14 @@ interface AdminDashboardData {
   stockAdjustments: Array<{ id: number; sku: string; delta: number; reason: string; warehouse: string; performedBy: string; createdAt: string }>;
   auditLogs: Array<{ id: number; actorEmail: string; action: string; entityType: string; entityId: string; details: string; createdAt: string }>;
   settings: SiteSettings;
-  integrations: { razorpayConfigured: boolean; delhiveryConfigured: boolean; emailConfigured: boolean; testMode: boolean; delhiveryBookingEnabled: boolean; paymentMode: 'simulated' | 'test' | 'live' };
+  integrations: { razorpayConfigured: boolean; phonePeConfigured: boolean; razorpayMode: PaymentMode; phonePeMode: PaymentMode; delhiveryConfigured: boolean; emailConfigured: boolean; testMode: boolean; delhiveryBookingEnabled: boolean; paymentMode: PaymentMode };
   backupProblem: string;
+}
+
+function gatewayLabel(mode: PaymentMode, all: { paymentMode: PaymentMode; testMode: boolean }): string {
+  if (mode === 'live') return 'Live keys (real money)';
+  if (mode === 'test') return all.paymentMode === 'live' ? 'Test keys (hidden from customers, another gateway is live)' : 'Test keys';
+  return all.paymentMode === 'simulated' && all.testMode ? 'No keys (payments simulated)' : 'No keys (off)';
 }
 
 interface AdminPageProps {
@@ -892,6 +899,14 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
     if (ok) setDispatchOrder(null);
   };
 
+  // Name of the gateway that can send this refund back, or '' when it has to be paid by hand
+  const gatewayRefund =
+    !refundOrder?.razorpayPaymentId || refundOrder.razorpayPaymentId.startsWith('pay_test_')
+      ? ''
+      : refundOrder.paymentGateway === 'phonepe'
+        ? data?.integrations.phonePeConfigured ? 'PhonePe' : ''
+        : data?.integrations.razorpayConfigured ? 'Razorpay' : '';
+
   const handleRefund = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!refundOrder || actionBusy) return;
@@ -900,7 +915,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
       `/api/admin/orders/${refundOrder.id}/refund`,
       'POST',
       { reference: refundReference },
-      'Refund recorded.',
+      gatewayRefund === 'PhonePe' && !refundReference ? 'Refund sent to PhonePe. The status updates on its own.' : 'Refund recorded.',
     );
     setActionBusy(false);
     if (ok) setRefundOrder(null);
@@ -1301,9 +1316,9 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
             <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900">
               TEST MODE:{' '}
               {data.integrations.paymentMode === 'live'
-                ? 'OTPs are shown on screen, but Razorpay live keys are set, so payments take REAL money.'
+                ? 'OTPs are shown on screen, but live payment keys are set, so payments take REAL money.'
                 : data.integrations.paymentMode === 'test'
-                  ? 'payments use Razorpay test keys, so no real money is taken. OTPs are shown on screen.'
+                  ? "payments use the gateway's test keys, so no real money is taken. OTPs are shown on screen."
                   : 'payments and OTP are simulated.'}{' '}
               Turn off APP_TEST_MODE before going live.
             </div>
@@ -1473,7 +1488,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                 <h3 className="text-sm font-extrabold text-[#101419]">Payment & COD Settlement Report</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                   <div className="rounded-lg bg-[#F5F6F8] p-4">
-                    <div className="text-neutral-500">Razorpay Online Paid</div>
+                    <div className="text-neutral-500">Paid Online</div>
                     <div className="font-mono text-lg font-extrabold text-[#101419]">{formatINR(data.kpis.paidOnlineRevenue)}</div>
                   </div>
                   <div className="rounded-lg bg-[#F5F6F8] p-4">
@@ -5602,7 +5617,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                             }}
                             className="rounded-lg bg-[#FFC107] px-3 py-1.5 font-extrabold text-[#101419] cursor-pointer"
                           >
-                            Refund {formatINR(ord.refundAmountInr || 0)}
+                            {ord.paymentGateway === 'phonepe' && ord.paymentStatus === 'refund_processing' ? 'Check PhonePe refund of' : 'Refund'} {formatINR(ord.refundAmountInr || 0)}
                           </button>
                         )}
                         {ord.paymentStatus === 'refunded' && ord.refundReference && (
@@ -5734,7 +5749,10 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                 <h3 className="text-base font-extrabold text-[#101419]">Business, Payment & Logistics Settings</h3>
                 <div className="flex flex-wrap gap-3 text-xs">
                   <div className="rounded-lg bg-[#F5F6F8] px-3 py-2">
-                    Razorpay: <strong>{{ simulated: 'No keys (payments simulated)', test: 'Test keys', live: 'Live keys (real money)' }[data.integrations.paymentMode]}</strong>
+                    Razorpay: <strong>{gatewayLabel(data.integrations.razorpayMode, data.integrations)}</strong>
+                  </div>
+                  <div className="rounded-lg bg-[#F5F6F8] px-3 py-2">
+                    PhonePe: <strong>{gatewayLabel(data.integrations.phonePeMode, data.integrations)}</strong>
                   </div>
                   <div className="rounded-lg bg-[#F5F6F8] px-3 py-2">
                     Delhivery: <strong>{!data.integrations.delhiveryConfigured ? 'No token' : data.integrations.delhiveryBookingEnabled ? 'PIN check and booking on' : 'PIN check only (booking off until payments are live)'}</strong>
@@ -5911,14 +5929,14 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
               Refund {formatINR(refundOrder.refundAmountInr || 0)} for {refundOrder.orderNumber}
             </h3>
             <p className="text-neutral-600">
-              {data?.integrations.razorpayConfigured && refundOrder.razorpayPaymentId
-                ? 'Leave the reference empty to refund through Razorpay. If you already paid the customer another way, enter that reference.'
+              {gatewayRefund
+                ? `Leave the reference empty to refund through ${gatewayRefund}. If you already paid the customer another way, enter that reference.`
                 : 'Pay the customer by bank or UPI first, then enter the transaction reference. This only records the refund.'}
             </p>
             <label className="block font-bold text-neutral-700">
               Bank / UPI Reference
               <input
-                required={!(data?.integrations.razorpayConfigured && refundOrder.razorpayPaymentId)}
+                required={!gatewayRefund}
                 minLength={4}
                 value={refundReference}
                 onChange={(e) => setRefundReference(e.target.value)}

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Order } from '../types.ts';
-import { payWithRazorpay, type PaymentRequest } from '../lib/checkout.ts';
+import { GATEWAY_NAMES, pay, type PaymentRequest } from '../lib/checkout.ts';
 import { formatINR } from '../utils/format.ts';
 
 interface PaymentModalProps {
@@ -10,17 +10,26 @@ interface PaymentModalProps {
 }
 
 export function PaymentModal({ request, onPaid, onClose }: PaymentModalProps) {
-  const { order, razorpay } = request;
-  const isTest = razorpay.mode === 'test';
+  const { order, payment } = request;
+  const isTest = payment.mode === 'test';
   const isCodAdvance = order.paymentMethod === 'cod';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  // The browser's Back button can bring this page back exactly as it was left for PhonePe
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setBusy(false);
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
 
   const handlePay = async () => {
     setBusy(true);
     setError('');
     try {
-      const paid = await payWithRazorpay(request);
+      const paid = await pay(request);
       if (paid) {
         onPaid(paid);
         return;
@@ -47,7 +56,7 @@ export function PaymentModal({ request, onPaid, onClose }: PaymentModalProps) {
           <div className="text-neutral-600">
             Order Reference: <strong className="font-mono">{order.orderNumber}</strong>
           </div>
-          <div className="text-lg font-extrabold font-mono text-[#101419]">{formatINR(razorpay.amountInr)}</div>
+          <div className="text-lg font-extrabold font-mono text-[#101419]">{formatINR(payment.amountInr)}</div>
           {isCodAdvance && (
             <div className="font-semibold text-[#101419]">
               Balance on delivery: <span className="font-mono">{formatINR(order.codBalanceInr || 0)}</span>
@@ -63,7 +72,7 @@ export function PaymentModal({ request, onPaid, onClose }: PaymentModalProps) {
             onClick={handlePay}
             className="flex-1 rounded-lg bg-[#FFC107] py-3 text-xs font-extrabold text-[#101419] hover:bg-[#E5AC00] disabled:opacity-50 cursor-pointer"
           >
-            {busy ? 'Processing...' : `${isTest ? 'Test Pay' : 'Pay'} ${formatINR(razorpay.amountInr)}`}
+            {busy ? 'Processing...' : `${isTest ? 'Test Pay' : 'Pay'} ${formatINR(payment.amountInr)} with ${GATEWAY_NAMES[payment.gateway]}`}
           </button>
           <button
             type="button"

@@ -1,4 +1,4 @@
-import { paymentMode } from './razorpay.ts';
+import { paymentMode } from './gateways.ts';
 import { isTestMode } from './runtime.ts';
 
 export interface ServiceabilityResult {

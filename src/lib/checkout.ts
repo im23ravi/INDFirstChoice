@@ -1,16 +1,30 @@
 import type { Order } from '../types.ts';
 
+/** `mode` is 'test' only when the payment is simulated, not when the gateway runs on its own test keys. */
+export type PaymentDetails =
+  | {
+      gateway: 'razorpay';
+      mode: 'live' | 'test';
+      amountInr: number;
+      razorpayOrderId: string;
+      amountPaise: number;
+      currency: string;
+      keyId: string | null;
+    }
+  | {
+      gateway: 'phonepe';
+      mode: 'live' | 'test';
+      amountInr: number;
+      merchantOrderId: string;
+      redirectUrl: string;
+    };
+
 export interface PaymentRequest {
   order: Order;
-  razorpay: {
-    razorpayOrderId: string;
-    amountPaise: number;
-    amountInr: number;
-    currency: string;
-    keyId: string | null;
-    mode: 'live_razorpay' | 'test';
-  };
+  payment: PaymentDetails;
 }
+
+export const GATEWAY_NAMES = { razorpay: 'Razorpay', phonepe: 'PhonePe' } as const;
 
 interface RazorpayResponse {
   razorpay_payment_id: string;
@@ -56,8 +70,40 @@ async function verify(orderId: number, r: RazorpayResponse): Promise<Order> {
   return data.order as Order;
 }
 
-/** Opens Razorpay and resolves with the confirmed order, or null when the customer closes the window. */
-export async function payWithRazorpay({ order, razorpay }: PaymentRequest): Promise<Order | null> {
+async function post(url: string, body: unknown) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Payment could not be checked.');
+  return data;
+}
+
+export type PhonePeStatus =
+  | { status: 'paid'; order: Order }
+  | { status: 'pending' | 'failed'; orderNumber: string };
+
+export const phonePeStatus = (ref: string): Promise<PhonePeStatus> => post('/api/payments/phonepe/status', { ref });
+
+/** `payment` is null when the order turned out to be paid already. */
+export const retryPhonePe = (ref: string): Promise<{ order: Order; payment: PaymentDetails | null }> =>
+  post('/api/payments/phonepe/retry', { ref });
+
+/**
+ * Resolves with the confirmed order, or null when the customer closes the Razorpay window.
+ * PhonePe opens its own page instead, and the customer comes back to /payment-return.
+ */
+export async function pay({ order, payment }: PaymentRequest): Promise<Order | null> {
+  if (payment.gateway === 'phonepe') {
+    if (payment.mode === 'test') {
+      return (await post('/api/payments/phonepe/status', { ref: payment.merchantOrderId, simulate: true })).order as Order;
+    }
+    window.location.assign(payment.redirectUrl);
+    return new Promise(() => undefined); // the page is being left
+  }
+  const razorpay = payment;
   if (razorpay.mode === 'test') {
     return verify(order.id, {
       razorpay_order_id: razorpay.razorpayOrderId,

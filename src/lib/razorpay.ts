@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { isTestMode } from './runtime.ts';
+import { razorpayCredentials, simulationAllowed } from './gateways.ts';
 
 const API = 'https://api.razorpay.com/v1';
 const TEST_PAYMENT_PREFIX = 'pay_test_';
@@ -9,28 +9,11 @@ export interface RazorpayOrderResult {
   amountPaise: number;
   currency: string;
   keyId: string | null;
-  mode: 'live_razorpay' | 'test';
-}
-
-function credentials(): { keyId: string; keySecret: string } | null {
-  const keyId = process.env['RAZORPAY_KEY_ID']?.trim();
-  const keySecret = process.env['RAZORPAY_KEY_SECRET']?.trim();
-  return keyId && keySecret ? { keyId, keySecret } : null;
-}
-
-/** 'simulated' = no keys, 'test' = Razorpay test keys, 'live' = real money. */
-export function paymentMode(): 'simulated' | 'test' | 'live' {
-  const creds = credentials();
-  if (!creds) return 'simulated';
-  return creds.keyId.startsWith('rzp_test_') ? 'test' : 'live';
-}
-
-export function onlinePaymentsAvailable(): boolean {
-  return Boolean(credentials()) || isTestMode();
+  mode: 'live' | 'test';
 }
 
 async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
-  const creds = credentials();
+  const creds = razorpayCredentials();
   if (!creds) throw new Error('Razorpay is not configured.');
   const resp = await fetch(`${API}${path}`, {
     method,
@@ -48,7 +31,7 @@ async function call<T>(method: string, path: string, body?: unknown, headers: Re
 
 export async function createRazorpayPaymentOrder(amountInr: number, receipt: string): Promise<RazorpayOrderResult> {
   const amountPaise = Math.round(amountInr * 100);
-  const creds = credentials();
+  const creds = razorpayCredentials();
   if (creds) {
     const data = await call<{ id: string; amount: number; currency: string }>('POST', '/orders', {
       amount: amountPaise,
@@ -60,10 +43,10 @@ export async function createRazorpayPaymentOrder(amountInr: number, receipt: str
       amountPaise: data.amount,
       currency: data.currency,
       keyId: creds.keyId,
-      mode: 'live_razorpay',
+      mode: 'live',
     };
   }
-  if (!isTestMode()) throw new Error('Online payment is not configured.');
+  if (!simulationAllowed()) throw new Error('Online payment is not configured.');
   return {
     razorpayOrderId: `order_test_${crypto.randomBytes(9).toString('hex')}`,
     amountPaise,
@@ -75,13 +58,13 @@ export async function createRazorpayPaymentOrder(amountInr: number, receipt: str
 
 /** The payment details the browser needs to pay an order that already has a Razorpay order id. */
 export function existingPaymentOrder(razorpayOrderId: string, amountInr: number): RazorpayOrderResult {
-  const creds = credentials();
+  const creds = razorpayCredentials();
   return {
     razorpayOrderId,
     amountPaise: Math.round(amountInr * 100),
     currency: 'INR',
     keyId: creds?.keyId ?? null,
-    mode: creds ? 'live_razorpay' : 'test',
+    mode: creds ? 'live' : 'test',
   };
 }
 
@@ -98,9 +81,9 @@ export function verifyRazorpayPaymentSignature(
   razorpaySignature: string,
 ): boolean {
   if (!razorpayOrderId) return false;
-  const creds = credentials();
+  const creds = razorpayCredentials();
   if (!creds) {
-    return isTestMode() && razorpayPaymentId.startsWith(TEST_PAYMENT_PREFIX) && razorpaySignature === 'test_mode';
+    return simulationAllowed() && razorpayPaymentId.startsWith(TEST_PAYMENT_PREFIX) && razorpaySignature === 'test_mode';
   }
   const expected = crypto
     .createHmac('sha256', creds.keySecret)
@@ -111,7 +94,7 @@ export function verifyRazorpayPaymentSignature(
 
 /** Confirms with Razorpay that the money was really taken, capturing it if the account doesn't auto-capture. */
 export async function ensurePaymentCaptured(paymentId: string, razorpayOrderId: string, amountInr: number): Promise<boolean> {
-  if (!credentials()) return isTestMode();
+  if (!razorpayCredentials()) return simulationAllowed();
   const amount = Math.round(amountInr * 100);
   const path = `/payments/${encodeURIComponent(paymentId)}`;
   const p = await call<{ status: string; order_id: string; amount: number }>('GET', path);
@@ -123,7 +106,7 @@ export async function ensurePaymentCaptured(paymentId: string, razorpayOrderId: 
 }
 
 export function canRefundOnline(paymentId: string): boolean {
-  return Boolean(credentials()) && paymentId.startsWith('pay_') && !/^pay_(test|mcz)_/.test(paymentId);
+  return Boolean(razorpayCredentials()) && paymentId.startsWith('pay_') && !/^pay_(test|mcz)_/.test(paymentId);
 }
 
 /** The idempotency key makes a repeated click return the same refund instead of paying twice. */
