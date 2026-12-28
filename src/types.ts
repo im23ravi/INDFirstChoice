@@ -127,6 +127,7 @@ export interface TrackingEvent {
   location: string;
   description: string;
   timestamp: string;
+  source?: 'delhivery'; // read from the courier, replaced on every check
 }
 
 export interface OrderItemRecord {
