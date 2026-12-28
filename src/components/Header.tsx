@@ -15,6 +15,8 @@ import {
 import type { Category, Product, SiteSettings, UserProfile, ViewRoute } from '../types.ts';
 import { priceLabel } from '../utils/format.ts';
 import { bounce, CART_ICON_ID } from '../utils/motion.ts';
+import type { DeliveryPin } from '../utils/delivery.ts';
+import { DeliveryPinPicker } from './DeliveryPinPicker.tsx';
 import { MachinzoLogo } from './MachinzoLogo.tsx';
 import { SocialLinks } from './SocialLinks.tsx';
 import { telHref } from '../utils/contact.ts';
@@ -26,6 +28,8 @@ interface HeaderProps {
   user: UserProfile | null;
   settings: SiteSettings;
   activeCategorySlug?: string;
+  deliveryPin: DeliveryPin | null;
+  onDeliveryPinChange: (pin: DeliveryPin) => void;
   onNavigate: (route: ViewRoute) => void;
   onOpenCartDrawer: () => void;
   onSignIn: () => void;
@@ -38,6 +42,8 @@ export function Header({
   user,
   settings,
   activeCategorySlug,
+  deliveryPin,
+  onDeliveryPinChange,
   onNavigate,
   onOpenCartDrawer,
   onSignIn,
@@ -141,6 +147,8 @@ export function Header({
               <MachinzoLogo variant="light" />
             </button>
           </div>
+
+          <DeliveryPinPicker variant="button" deliveryPin={deliveryPin} onChange={onDeliveryPinChange} />
 
           {/* Search Bar with Yellow Button */}
           <div ref={searchRef} className="relative hidden md:block flex-1 max-w-2xl">
@@ -286,6 +294,10 @@ export function Header({
             <Search className="h-4 w-4" />
           </button>
         </form>
+
+        <div className="pb-3 xl:hidden">
+          <DeliveryPinPicker variant="bar" deliveryPin={deliveryPin} onChange={onDeliveryPinChange} />
+        </div>
       </div>
 
       {/* Black Navigation Bar with Yellow Rounded All Categories Button */}

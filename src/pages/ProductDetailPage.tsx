@@ -21,6 +21,7 @@ import {
 import type { Brand, Category, Product, Review, ServiceabilityResult, SiteSettings, ViewRoute } from '../types.ts';
 import { calcBaseAndGst, calcDiscountPercent, downloadTextFile, formatINR, priceLabel, unitPrice } from '../utils/format.ts';
 import { ProductCard } from '../components/ProductCard.tsx';
+import { checkDelivery, deliveryDates, type DeliveryPin } from '../utils/delivery.ts';
 import { DEFAULT_WHATSAPP_NUMBER } from '../utils/contact.ts';
 
 interface ProductDetailPageProps {
@@ -32,6 +33,8 @@ interface ProductDetailPageProps {
   categories: Category[];
   reviews: Review[];
   settings: SiteSettings;
+  deliveryPin: DeliveryPin | null;
+  onDeliveryPinChange: (pin: DeliveryPin) => void;
   isWishlisted: boolean;
   compareIds: number[];
   onNavigate: (route: ViewRoute) => void;
@@ -56,6 +59,8 @@ export function ProductDetailPage({
   categories,
   reviews,
   settings,
+  deliveryPin,
+  onDeliveryPinChange,
   isWishlisted,
   compareIds,
   onNavigate,
@@ -75,10 +80,11 @@ export function ProductDetailPage({
   const [activeTab, setActiveTab] = useState<'description' | 'specs' | 'box' | 'downloads' | 'reviews'>('description');
 
   // PIN code delivery check
-  const [pincode, setPincode] = useState('400001');
+  const [pincode, setPincode] = useState(deliveryPin?.pincode || '');
   const [pinLoading, setPinLoading] = useState(false);
   const [pinResult, setPinResult] = useState<ServiceabilityResult | null>(null);
   const [pinError, setPinError] = useState('');
+  const latestPinCheck = useRef(0);
 
   // Review submission
   const [revName, setRevName] = useState('');
@@ -172,26 +178,32 @@ export function ProductDetailPage({
   const brandMap = new Map(brands.map((b) => [b.id, b]));
   const catMap = new Map(categories.map((c) => [c.id, c]));
 
-  const checkPincode = async () => {
+  const checkPincode = async (pin: string) => {
+    const id = ++latestPinCheck.current;
     setPinLoading(true);
     setPinError('');
     try {
-      const res = await fetch(
-        `/api/logistics/serviceability?pin=${encodeURIComponent(pincode)}&weightKg=${product.weightKg * qty}&orderTotal=${finalPrice * qty}`,
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        setPinError(data.error || 'PIN check failed');
-        setPinResult(null);
-      } else {
-        setPinResult(data);
+      const found = await checkDelivery(pin, { weightKg: product.weightKg * qty, totalInr: finalPrice * qty });
+      if (id !== latestPinCheck.current) return;
+      setPinResult(found);
+      if (found.pincode !== deliveryPin?.pincode) {
+        onDeliveryPinChange({ pincode: found.pincode, city: found.city, state: found.state });
       }
-    } catch {
-      setPinError('Network error checking PIN code.');
+    } catch (err) {
+      if (id !== latestPinCheck.current) return;
+      setPinError((err as Error).message);
+      setPinResult(null);
     } finally {
-      setPinLoading(false);
+      if (id === latestPinCheck.current) setPinLoading(false);
     }
   };
+
+  // The PIN code saved in the header is checked for this product too, for the chosen model and quantity
+  useEffect(() => {
+    if (!deliveryPin) return;
+    setPincode(deliveryPin.pincode);
+    checkPincode(deliveryPin.pincode);
+  }, [deliveryPin?.pincode, product.id, finalPrice, qty]);
 
   const handleDownloadManual = () => {
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${product.sku} Datasheet</title><style>body{font-family:Arial,sans-serif;padding:32px;color:#101419}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #d1d5db;padding:8px;text-align:left}</style></head><body>
@@ -512,25 +524,47 @@ export function ProductDetailPage({
           {/* PIN Delivery Check */}
           <div className="rounded-lg border border-neutral-200 bg-[#F5F6F8] p-3 space-y-2 text-xs">
             <div className="font-bold text-[#101419]">Check PIN Delivery &amp; Freight</div>
-            <div className="flex gap-2">
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                checkPincode(pincode);
+              }}
+            >
               <input
                 type="text"
+                inputMode="numeric"
+                aria-label="Delivery PIN code"
                 maxLength={6}
                 value={pincode}
                 onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
                 placeholder="6-digit PIN"
                 className="flex-1 rounded border border-neutral-300 bg-white px-2.5 py-1.5 font-mono"
               />
-              <button type="button" disabled={pinLoading} onClick={checkPincode} className="rounded bg-[#101419] px-3 py-1.5 font-bold text-[#FFC107] cursor-pointer">
+              <button type="submit" disabled={pinLoading} className="rounded bg-[#101419] px-3 py-1.5 font-bold text-[#FFC107] cursor-pointer">
                 {pinLoading ? '...' : 'Check'}
               </button>
-            </div>
+            </form>
             {pinError && <p className="text-red-600 font-semibold">{pinError}</p>}
-            {pinResult && (
-              <p className="text-neutral-700">
-                <strong>{pinResult.city}</strong> · ETA {pinResult.estimatedDays} · Freight{' '}
-                <strong className="font-mono">{pinResult.shippingInr === 0 ? 'FREE' : formatINR(pinResult.shippingInr)}</strong>
+            {pinResult && !pinResult.serviceable && (
+              <p className="font-semibold text-red-600">
+                Our courier does not deliver to {pinResult.city}, {pinResult.state} ({pinResult.pincode}). Please contact us before ordering.
               </p>
+            )}
+            {pinResult?.serviceable && (
+              <div className="space-y-1 text-neutral-700">
+                <p>
+                  <strong>
+                    {pinResult.city}, {pinResult.state}
+                  </strong>{' '}
+                  · Freight{' '}
+                  <strong className="font-mono">{pinResult.shippingInr === 0 ? 'FREE' : formatINR(pinResult.shippingInr)}</strong>
+                </p>
+                <p>Estimated delivery: {deliveryDates(pinResult.estimatedDays)}</p>
+                {!onRequest && (
+                  <p>{pinResult.codAvailable ? 'Cash on Delivery available' : 'Cash on Delivery not available for this order'}</p>
+                )}
+              </div>
             )}
           </div>
         </div>

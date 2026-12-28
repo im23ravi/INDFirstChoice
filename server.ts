@@ -617,7 +617,8 @@ async function startServer() {
       const orderTotal = Number(req.query['orderTotal'] || 10000);
       const config = await getBusinessConfig();
       const freeThreshold = Number(config['freeShippingThresholdInr'] ?? 0);
-      const result = await checkPinServiceability(pin, weightKg, orderTotal, freeThreshold);
+      const codMaxInr = config['codEnabled'] === false ? 0 : Number(config['codMaxOrderInr'] ?? 75000);
+      const result = await checkPinServiceability(pin, weightKg, orderTotal, freeThreshold, codMaxInr);
       res.json(result);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Serviceability check failed';

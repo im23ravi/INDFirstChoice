@@ -1,9 +1,12 @@
 import { paymentMode } from './gateways.ts';
+import { locatePin } from './pincodes.ts';
 import { isTestMode } from './runtime.ts';
 
 export interface ServiceabilityResult {
   pincode: string;
   serviceable: boolean;
+  /** False when neither India Post's list nor Delhivery knows the PIN code; city and state are then placeholders. */
+  located: boolean;
   city: string;
   state: string;
   zone: string;
@@ -43,6 +46,7 @@ export async function checkPinServiceability(
   totalWeightKg = 15,
   orderTotalInr = 10000,
   freeThreshold = 0, // 0 = free delivery on every order
+  codMaxInr = 75000, // 0 = no cash on delivery
 ): Promise<ServiceabilityResult> {
   const cleanPin = pincode.replace(/\D/g, '').slice(0, 6);
   if (!/^[1-9][0-9]{5}$/.test(cleanPin)) {
@@ -59,12 +63,18 @@ export async function checkPinServiceability(
     baseRate: 750,
   };
 
+  // The zone table only knows the biggest city of a region, so the place itself comes from the PIN code list
+  const place = locatePin(cleanPin);
+  const city = place?.city || zoneInfo.city;
+  const state = place?.state || zoneInfo.state;
+
   const weightUnits = Math.max(1, Math.ceil(totalWeightKg / 10));
   const calculatedFreight =
     freeThreshold <= 0 || (orderTotalInr >= freeThreshold && totalWeightKg < 50)
       ? 0
       : zoneInfo.baseRate + (weightUnits - 1) * 180;
 
+  let serviceable = true;
   if (delhiveryToken) {
     try {
       const resp = await fetch(
@@ -90,17 +100,20 @@ export async function checkPinServiceability(
         if (rec) {
           return {
             pincode: cleanPin,
+            located: true,
             serviceable: rec.pre_paid === 'Y' || rec.cod === 'Y',
-            city: rec.city || zoneInfo.city,
-            state: rec.state_code || zoneInfo.state,
+            city: place?.city || rec.city || zoneInfo.city,
+            state: place?.state || rec.state_code || zoneInfo.state,
             zone: zoneInfo.zone,
             estimatedDays: zoneInfo.days,
-            codAvailable: rec.cod === 'Y' && orderTotalInr <= 75000,
+            codAvailable: rec.cod === 'Y' && orderTotalInr <= codMaxInr,
             shippingInr: calculatedFreight,
             carrier: totalWeightKg >= 40 ? 'Delhivery Heavy Surface' : 'Delhivery Surface',
             mode: 'delhivery_live',
           };
         }
+        // Delhivery answers with an empty list for a PIN code it does not deliver to
+        if (data.delivery_codes?.length === 0) serviceable = false;
       }
     } catch (err) {
       console.warn('Delhivery live API check fell back to zone table:', err);
@@ -109,12 +122,13 @@ export async function checkPinServiceability(
 
   return {
     pincode: cleanPin,
-    serviceable: true,
-    city: zoneInfo.city,
-    state: zoneInfo.state,
+    located: place !== null,
+    serviceable,
+    city,
+    state,
     zone: zoneInfo.zone,
     estimatedDays: zoneInfo.days,
-    codAvailable: orderTotalInr <= 75000,
+    codAvailable: serviceable && orderTotalInr <= codMaxInr,
     shippingInr: calculatedFreight,
     carrier: totalWeightKg >= 40 ? 'Delhivery Heavy Surface' : 'Delhivery Surface',
     mode: 'calculated_zone_table',

@@ -320,6 +320,7 @@ export interface SiteSettings {
 export interface ServiceabilityResult {
   pincode: string;
   serviceable: boolean;
+  located: boolean;
   city: string;
   state: string;
   zone: string;
