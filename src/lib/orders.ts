@@ -45,7 +45,7 @@ function financialYear(at = new Date()): string {
 }
 
 /** Next number in a series, e.g. IFC/26-27/00001. Call inside the transaction that stores it, so no number is skipped. */
-export async function nextSerial(tx: Tx, series: 'IFC' | 'DC'): Promise<string> {
+export async function nextSerial(tx: Tx, series: 'IFC' | 'DC' | 'CN'): Promise<string> {
   const key = `${series}/${financialYear()}`;
   const [row] = await tx
     .insert(counters)
@@ -188,7 +188,11 @@ export async function receiveReturnedGoods(tx: Tx, ord: Order, condition: 'good'
   });
   const [updated] = await tx
     .update(orders)
-    .set({ stockState: condition === 'good' ? 'restocked' : 'damaged', updatedAt: new Date() })
+    .set({
+      stockState: condition === 'good' ? 'restocked' : 'damaged',
+      ...(await creditNotePatch(tx, ord)),
+      updatedAt: new Date(),
+    })
     .where(eq(orders.id, ord.id))
     .returning();
   return updated;
@@ -221,6 +225,12 @@ export async function reopenOrder(tx: Tx, ord: Order): Promise<Order> {
   if (ord.orderStatus !== 'cancelled') throw new UserFacingError('Only a cancelled order can be reopened.', 409);
   if (['refund_processing', 'refunded'].includes(ord.paymentStatus)) {
     throw new UserFacingError('The refund for this order has already started, so it cannot be reopened. Create a new order.', 409);
+  }
+  if (ord.creditNoteNumber) {
+    throw new UserFacingError(
+      `GST credit note ${ord.creditNoteNumber} has already cancelled this order's invoice, so it cannot be reopened. Create a new order.`,
+      409,
+    );
   }
   const isCod = ord.paymentMethod === 'cod';
   let paymentStatus: string;
@@ -269,6 +279,7 @@ export async function cancelOrder(tx: Tx, ord: Order, title: string, reason: str
     .set({
       orderStatus: 'cancelled',
       stockState: ord.stockState === 'reserved' ? 'released' : ord.stockState,
+      ...(await creditNotePatch(tx, ord)),
       ...(received > 0
         ? { paymentStatus: 'refund_pending', refundAmountInr: received }
         : { paymentStatus: 'failed' }),
@@ -295,6 +306,12 @@ export async function shipmentPatch(tx: Tx, ord: Order): Promise<Partial<typeof 
 export async function invoicePatch(tx: Tx, ord: Order): Promise<Partial<typeof orders.$inferInsert>> {
   if (ord.invoiceNumber) return {};
   return { invoiceNumber: await nextSerial(tx, 'IFC'), invoiceDate: new Date() };
+}
+
+/** Fields to store when an invoiced sale is undone. Empty when no invoice was issued or it already has a credit note. */
+export async function creditNotePatch(tx: Tx, ord: Order): Promise<Partial<typeof orders.$inferInsert>> {
+  if (!ord.invoiceNumber || ord.creditNoteNumber) return {};
+  return { creditNoteNumber: await nextSerial(tx, 'CN'), creditNoteDate: new Date() };
 }
 
 /** Records a verified online payment. Safe to call twice (browser and webhook both report it). */

@@ -72,6 +72,7 @@ import {
   couponProblem,
   expireUnpaidOrders,
   historyEvent,
+  creditNotePatch,
   invoicePatch,
   istDate,
   lockOrder,
@@ -2768,6 +2769,9 @@ async function startServer() {
           if (ord.orderStatus === 'cancelled') {
             throw new UserFacingError('This order is cancelled. Reopen it first.', 409);
           }
+          if (ord.creditNoteNumber) {
+            throw new UserFacingError(`Credit note ${ord.creditNoteNumber} is already issued, so the status can no longer be changed.`, 409);
+          }
           if (orderStatus === 'cancelled') {
             if (SENT_STATUSES.includes(ord.orderStatus)) {
               throw new UserFacingError('This order has already shipped. Use Returned instead of Cancelled.', 409);
@@ -2827,7 +2831,7 @@ async function startServer() {
         'UPDATE_ORDER',
         'order',
         after.orderNumber,
-        `Status: ${after.orderStatus} | Payment: ${after.paymentStatus}${returnedGoods ? ` | Returned goods: ${returnedGoods}` : ''}`,
+        `Status: ${after.orderStatus} | Payment: ${after.paymentStatus}${returnedGoods ? ` | Returned goods: ${returnedGoods}` : ''}${after.creditNoteNumber && !before.creditNoteNumber ? ` | Credit note: ${after.creditNoteNumber}` : ''}`,
       );
       res.json({ order: after });
     } catch (err) {
@@ -2934,6 +2938,40 @@ async function startServer() {
       res.json({ order });
     } catch (err) {
       sendError(res, err, 'Unable to issue the invoice.');
+    }
+  });
+
+  // For a return or cancellation without one: goods that never came back, or orders from before credit notes existed
+  app.post('/api/admin/orders/:id/credit-note', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const { order, issued } = await db.transaction(async (tx) => {
+        const ord = await lockOrder(tx, Number(req.params['id']));
+        if (ord.creditNoteNumber) return { order: ord, issued: false };
+        if (!['cancelled', 'returned'].includes(ord.orderStatus)) {
+          throw new UserFacingError('A credit note can be issued only for a returned or cancelled order.', 409);
+        }
+        if (!ord.invoiceNumber) {
+          throw new UserFacingError('No tax invoice was issued for this order, so it needs no credit note.', 409);
+        }
+        const [updated] = await tx
+          .update(orders)
+          .set({ ...(await creditNotePatch(tx, ord)), updatedAt: new Date() })
+          .where(eq(orders.id, ord.id))
+          .returning();
+        return { order: updated, issued: true };
+      });
+      if (issued) {
+        await logAudit(
+          req.authCtx!.email,
+          'ISSUE_CREDIT_NOTE',
+          'order',
+          order.orderNumber,
+          `${order.creditNoteNumber} against ${order.invoiceNumber}`,
+        );
+      }
+      res.json({ order });
+    } catch (err) {
+      sendError(res, err, 'Unable to issue the credit note.');
     }
   });
 
@@ -3692,7 +3730,7 @@ async function startServer() {
       const csv =
         '\uFEFF' +
         [
-          'OrderNumber,Date,Customer,Company,GSTIN,PaymentMethod,PaymentStatus,OrderStatus,SubtotalINR,GSTINR,ShippingINR,TotalINR,AWB,InvoiceNumber,InvoiceDate,DeliveryState,RefundINR,RefundReference',
+          'OrderNumber,Date,Customer,Company,GSTIN,PaymentMethod,PaymentStatus,OrderStatus,SubtotalINR,GSTINR,ShippingINR,TotalINR,AWB,InvoiceNumber,InvoiceDate,DeliveryState,RefundINR,RefundReference,CreditNoteNumber,CreditNoteDate,CreditNoteINR',
           ...rows.map((o) =>
             [
               csvCell(o.orderNumber),
@@ -3713,6 +3751,9 @@ async function startServer() {
               csvCell(o.shippingAddress.state),
               o.paymentStatus === 'refunded' ? o.refundAmountInr : 0,
               csvCell(o.refundReference),
+              csvCell(o.creditNoteNumber),
+              csvCell(o.creditNoteDate ? istDate(o.creditNoteDate) : ''),
+              o.creditNoteNumber ? o.totalInr : 0,
             ].join(',')
           ),
         ].join('\n');

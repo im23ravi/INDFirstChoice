@@ -1,7 +1,7 @@
 import { Printer, X, Download } from 'lucide-react';
 import type { Order, Quotation, SiteSettings } from '../types.ts';
 import { downloadTextFile, formatINR } from '../utils/format.ts';
-import { computeTaxLines, isIntraState } from '../utils/gst.ts';
+import { canonicalState, computeTaxLines, GST_STATE_CODES, isIntraState } from '../utils/gst.ts';
 import { MachinzoLogo } from './MachinzoLogo.tsx';
 import { parseOrderMetaNotes } from '../utils/challan.ts';
 
@@ -11,7 +11,7 @@ const money = (n: number) =>
 const istDay = (iso: string) => new Date(new Date(iso).getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 interface DocumentModalProps {
-  type: 'invoice' | 'packing_slip' | 'shipping_label' | 'quotation' | 'challan';
+  type: 'invoice' | 'credit_note' | 'packing_slip' | 'shipping_label' | 'quotation' | 'challan';
   order?: Order;
   quotation?: Quotation;
   settings: SiteSettings;
@@ -21,6 +21,8 @@ interface DocumentModalProps {
 export function DocumentModal({ type, order, quotation, settings, onClose }: DocumentModalProps) {
   const taxLines = order ? computeTaxLines(order.items, order.discountInr) : [];
   const gstTotal = taxLines.reduce((s, l) => s + l.gst, 0);
+  const isCreditNote = type === 'credit_note';
+  const supplyState = canonicalState(order?.shippingAddress.state ?? '');
   const intraState = order ? isIntraState(settings.gstin, order.shippingAddress.state) : null;
 
   const handleDownloadHtml = () => {
@@ -40,6 +42,7 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
         <div className="no-print flex items-center justify-between border-b border-neutral-200 bg-[#F5F6F8] px-6 py-3.5">
           <span className="text-sm font-bold text-[#101419]">
             {type === 'invoice' && (order?.invoiceNumber ? 'GST Tax Invoice' : 'Proforma Invoice')}
+            {isCreditNote && 'GST Credit Note'}
             {type === 'packing_slip' && 'Warehouse Packing Slip'}
             {type === 'shipping_label' && 'Courier Shipping Label'}
             {type === 'challan' && 'Delivery Challan (DC)'}
@@ -173,7 +176,7 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
             </div>
           )}
 
-          {type === 'invoice' && order && (
+          {(type === 'invoice' || isCreditNote) && order && (
             <div className="space-y-6">
               <div className="flex items-start justify-between border-b-2 border-[#101419] pb-4">
                 <div>
@@ -183,12 +186,22 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
                   <p className="font-mono text-xs text-neutral-700 mt-1">Seller GSTIN: {settings.gstin}</p>
                 </div>
                 <div className="text-right">
-                  <h2 className="text-xl font-extrabold tracking-tight">{order.invoiceNumber ? 'TAX INVOICE' : 'PROFORMA INVOICE'}</h2>
+                  <h2 className="text-xl font-extrabold tracking-tight">
+                    {isCreditNote ? 'CREDIT NOTE' : order.invoiceNumber ? 'TAX INVOICE' : 'PROFORMA INVOICE'}
+                  </h2>
+                  {isCreditNote && (
+                    <>
+                      <p className="font-mono text-xs font-bold mt-1">Credit Note No: {order.creditNoteNumber}</p>
+                      <p className="font-mono text-xs font-bold">Date: {istDay(order.creditNoteDate!)}</p>
+                    </>
+                  )}
                   {order.invoiceNumber && (
-                    <p className="font-mono text-xs text-neutral-600 mt-1">Invoice No: {order.invoiceNumber}</p>
+                    <p className="font-mono text-xs text-neutral-600 mt-1">
+                      {isCreditNote ? 'Against Invoice No' : 'Invoice No'}: {order.invoiceNumber}
+                    </p>
                   )}
                   <p className="font-mono text-xs text-neutral-600">Order Ref: {order.orderNumber}</p>
-                  <p className="font-mono text-xs text-neutral-600">Date: {istDay(order.invoiceDate || order.createdAt)}</p>
+                  <p className="font-mono text-xs text-neutral-600">{isCreditNote ? 'Invoice Date' : 'Date'}: {istDay(order.invoiceDate || order.createdAt)}</p>
                 </div>
               </div>
 
@@ -212,7 +225,9 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
                     {order.shippingAddress.city}, {order.shippingAddress.state} — {order.shippingAddress.pincode}
                   </div>
                   <div className="mt-2 font-mono text-neutral-600">
-                    Payment: {order.paymentMethod.toUpperCase()} ({order.paymentStatus.toUpperCase()})
+                    {isCreditNote
+                      ? `Reason: ${order.orderStatus === 'returned' ? 'Goods returned' : 'Order cancelled'}`
+                      : `Payment: ${order.paymentMethod.toUpperCase()} (${order.paymentStatus.toUpperCase()})`}
                   </div>
                 </div>
               </div>
@@ -289,10 +304,10 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
                     <span>{order.shippingInr === 0 ? 'FREE' : formatINR(order.shippingInr)}</span>
                   </div>
                   <div className="flex justify-between border-t border-[#101419] pt-2 text-sm font-bold">
-                    <span>Grand Total (INR)</span>
+                    <span>{isCreditNote ? 'Total Credited (INR)' : 'Grand Total (INR)'}</span>
                     <span>{formatINR(order.totalInr)}</span>
                   </div>
-                  {order.paymentMethod === 'cod' && (order.advancePaidInr ?? 0) > 0 && (
+                  {!isCreditNote && order.paymentMethod === 'cod' && (order.advancePaidInr ?? 0) > 0 && (
                     <>
                       <div className="flex justify-between text-emerald-700 pt-1">
                         <span>10% COD Advance Paid</span>
@@ -307,11 +322,22 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
                 </div>
               </div>
               <p className="text-[11px] text-neutral-500 border-t border-neutral-200 pt-3">
-                Place of supply: {order.shippingAddress.state}. Prices include GST.{' '}
-                {order.invoiceNumber
-                  ? 'This is a computer-generated invoice.'
-                  : 'This is not a tax invoice. The tax invoice is issued when the order is dispatched.'}
+                Place of supply: {order.shippingAddress.state}
+                {supplyState ? ` (${GST_STATE_CODES[supplyState]})` : ''}. Prices include GST.{' '}
+                {isCreditNote
+                  ? `This credit note cancels the full value of invoice ${order.invoiceNumber}. ${
+                      order.gstin ? 'If you have claimed input tax credit on that invoice, please reverse it.' : ''
+                    }`
+                  : order.invoiceNumber
+                    ? 'This is a computer-generated invoice.'
+                    : 'This is not a tax invoice. The tax invoice is issued when the order is dispatched.'}
+                {!isCreditNote && order.creditNoteNumber && ` This invoice was cancelled by credit note ${order.creditNoteNumber}.`}
               </p>
+              {isCreditNote && (
+                <div className="ml-auto mt-10 w-72 border-t border-neutral-400 pt-2 text-center text-xs font-semibold text-neutral-600">
+                  For {settings.legalName} (Authorized Signatory)
+                </div>
+              )}
             </div>
           )}
 

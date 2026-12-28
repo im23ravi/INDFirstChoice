@@ -62,6 +62,7 @@ interface OrderLike {
   awbNumber: string;
   refundAmountInr: number;
   refundReference: string;
+  creditNoteNumber: string;
   items: Array<{ name: string; qty: number }>;
 }
 
@@ -112,5 +113,6 @@ export function notifyRefunded(o: OrderLike): void {
     '',
     `A refund of ${inr(o.refundAmountInr)} for order ${o.orderNumber} has been issued.`,
     `Reference: ${o.refundReference}`,
+    ...(o.creditNoteNumber ? [`GST credit note: ${o.creditNoteNumber}. You can download it from My Orders on our website.`] : []),
   ]);
 }

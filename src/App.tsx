@@ -217,7 +217,7 @@ export default function App() {
   const [otpModalOpen, setOtpModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [docModal, setDocModal] = useState<{
-    type: 'invoice' | 'packing_slip' | 'shipping_label' | 'quotation' | 'challan';
+    type: 'invoice' | 'credit_note' | 'packing_slip' | 'shipping_label' | 'quotation' | 'challan';
     order?: Order;
     quotation?: Quotation;
   } | null>(null);
@@ -854,6 +854,7 @@ export default function App() {
             onSignOut={handleSignOut}
             onNavigate={navigate}
             onOpenInvoice={(order) => setDocModal({ type: 'invoice', order })}
+            onOpenCreditNote={(order) => setDocModal({ type: 'credit_note', order })}
             onOpenQuote={(quotation) => setDocModal({ type: 'quotation', quotation })}
             onAddToCart={addToCart}
             onToggleWishlist={toggleWishlist}

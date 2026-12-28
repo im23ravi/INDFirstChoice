@@ -43,6 +43,7 @@ interface AccountPageProps {
   onSignOut: () => void;
   onNavigate: (route: ViewRoute) => void;
   onOpenInvoice: (order: Order) => void;
+  onOpenCreditNote: (order: Order) => void;
   onOpenQuote: (quote: Quotation) => void;
   onAddToCart: (product: Product) => void;
   onToggleWishlist: (productId: number) => void;
@@ -63,6 +64,7 @@ export function AccountPage({
   onSignOut,
   onNavigate,
   onOpenInvoice,
+  onOpenCreditNote,
   onOpenQuote,
   onAddToCart,
   onToggleWishlist,
@@ -382,6 +384,11 @@ export function AccountPage({
                         <button type="button" onClick={() => onOpenInvoice(ord)} className="rounded-lg bg-[#FFC107] px-3.5 py-2 text-xs font-extrabold text-[#101419] cursor-pointer">
                           {ord.invoiceNumber ? 'Download GST Invoice' : 'Order Summary'}
                         </button>
+                        {ord.creditNoteNumber && (
+                          <button type="button" onClick={() => onOpenCreditNote(ord)} className="rounded-lg border border-[#101419] px-3.5 py-2 text-xs font-extrabold text-[#101419] cursor-pointer">
+                            Download Credit Note
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onNavigate({ name: 'track-order', initialOrderNumber: ord.orderNumber })}
