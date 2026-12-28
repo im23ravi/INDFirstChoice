@@ -439,6 +439,12 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
                     )}
                   </div>
                   <div className="w-64 space-y-1 text-xs font-mono">
+                    {order.discountInr > 0 && (
+                      <div className="flex justify-between text-emerald-700">
+                        <span>Discount included ({order.couponCode})</span>
+                        <span>{formatINR(order.discountInr)}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span className="text-neutral-600">Taxable Value</span>
                       <span>{formatINR(order.subtotalInr)}</span>
@@ -447,12 +453,6 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
                       <span className="text-neutral-600">GST</span>
                       <span>{formatINR(order.gstTotalInr)}</span>
                     </div>
-                    {order.discountInr > 0 && (
-                      <div className="flex justify-between text-emerald-700">
-                        <span>Discount ({order.couponCode})</span>
-                        <span>-{formatINR(order.discountInr)}</span>
-                      </div>
-                    )}
                     <div className="flex justify-between">
                       <span className="text-neutral-600">Freight</span>
                       <span>{order.shippingInr === 0 ? 'FREE' : formatINR(order.shippingInr)}</span>
