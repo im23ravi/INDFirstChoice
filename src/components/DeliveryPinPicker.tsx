@@ -75,8 +75,8 @@ export function DeliveryPinPicker({ variant, deliveryPin, onChange }: DeliveryPi
         aria-expanded={open}
         className={
           variant === 'button'
-            ? 'flex max-w-[190px] items-center gap-2 rounded-lg bg-[#F5F6F8] px-3 py-2 text-left text-[#101419] hover:bg-neutral-200 cursor-pointer'
-            : 'flex w-full items-center gap-2 rounded-lg bg-[#F5F6F8] px-3 py-2.5 text-left text-xs text-[#101419] cursor-pointer'
+            ? 'flex max-w-[190px] items-center gap-2 text-left text-[#101419] hover:text-[#FF8500] cursor-pointer'
+            : 'flex w-full items-center gap-2 py-1.5 text-left text-xs text-[#101419] hover:text-[#FF8500] cursor-pointer'
         }
       >
         <MapPin className={variant === 'button' ? 'h-5 w-5 shrink-0' : 'h-4 w-4 shrink-0'} />
