@@ -6,7 +6,8 @@ interface OtpLoginModalProps {
   open: boolean;
   onClose: () => void;
   onAuthenticated: (token: string, user: UserProfile, isNewUser: boolean) => void;
-  onGoogleSignIn: () => Promise<boolean>;
+  /** Resolves to null once signed in, otherwise to the error message. */
+  onGoogleSignIn: () => Promise<string | null>;
 }
 
 export function OtpLoginModal({
@@ -22,6 +23,7 @@ export function OtpLoginModal({
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [googleError, setGoogleError] = useState('');
   const [resendTimer, setResendTimer] = useState(0);
   const [previewOtp, setPreviewOtp] = useState('');
   const [smsMode, setSmsMode] = useState<'live' | 'sandbox' | ''>('');
@@ -29,6 +31,7 @@ export function OtpLoginModal({
   useEffect(() => {
     if (!open) {
       setErrorMsg('');
+      setGoogleError('');
       setOtp('');
       return;
     }
@@ -280,13 +283,21 @@ export function OtpLoginModal({
             <button
               type="button"
               onClick={async () => {
-                const ok = await onGoogleSignIn();
-                if (ok) onClose();
+                setGoogleError('');
+                const error = await onGoogleSignIn();
+                if (error) setGoogleError(error);
+                else onClose();
               }}
               className="w-full rounded-lg border border-neutral-300 bg-white py-2.5 text-xs font-bold text-[#101419] hover:bg-[#F5F6F8] transition-colors cursor-pointer"
             >
               Continue with Google Account
             </button>
+
+            {googleError && (
+              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 break-words">
+                {googleError}
+              </div>
+            )}
 
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-neutral-500">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />

@@ -557,24 +557,28 @@ export default function App() {
     );
   };
 
-  const handleGoogleSignIn = async (): Promise<boolean> => {
+  /** Returns null once signed in, otherwise the message to show next to the button that was pressed. */
+  const handleGoogleSignIn = async (): Promise<string | null> => {
     try {
       await signInWithGoogle();
       setInMemoryUserToken(null);
       showToast('Signed in successfully.');
-      return true;
+      return null;
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        showToast('Google sign-in was cancelled. You can continue with Mobile OTP.');
-      } else if (code === 'auth/popup-blocked') {
-        showToast('Popup was blocked by your browser. Please allow popups or use Mobile OTP.');
-      } else if (code === 'auth/unauthorized-domain') {
-        showToast('This domain is not authorized for Google Sign-In. Use Mobile OTP or Admin Passcode.');
-      } else {
-        showToast('Google sign-in could not be completed. Please try Mobile OTP.');
+        return 'The Google window was closed before sign-in finished. Please try again.';
       }
-      return false;
+      if (code === 'auth/popup-blocked') {
+        return 'Your browser blocked the Google window. Allow popups for this site and try again.';
+      }
+      if (code === 'auth/unauthorized-domain') {
+        return `Google sign-in is not switched on for "${window.location.hostname}" yet (Firebase authorized domains).`;
+      }
+      if (code === 'auth/network-request-failed') {
+        return 'Could not reach Google. Check your internet connection and try again.';
+      }
+      return `Google sign-in could not be completed${code ? ` (${code})` : ''}. Please try again.`;
     }
   };
 
