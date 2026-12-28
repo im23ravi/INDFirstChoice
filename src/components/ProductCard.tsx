@@ -11,6 +11,7 @@ interface ProductCardProps {
   isWishlisted: boolean;
   isCompared: boolean;
   layout?: 'grid' | 'list';
+  compact?: boolean;
   showQtyStepper?: boolean;
   onOpenProduct: (slug: string) => void;
   onAddToCart: (product: Product, variantId?: string, qty?: number, photo?: HTMLImageElement | null) => void;
@@ -25,6 +26,7 @@ export function ProductCard({
   isWishlisted,
   isCompared,
   layout = 'grid',
+  compact = false,
   showQtyStepper = true,
   onOpenProduct,
   onAddToCart,
@@ -171,7 +173,7 @@ export function ProductCard({
         <button
           type="button"
           onClick={() => onOpenProduct(product.slug)}
-          className="aspect-square w-full overflow-hidden bg-white p-2 block cursor-pointer"
+          className={`${compact ? 'aspect-[4/3]' : 'aspect-square'} w-full overflow-hidden bg-white p-2 block cursor-pointer`}
         >
           {!imgError && imgSrc ? (
             <img

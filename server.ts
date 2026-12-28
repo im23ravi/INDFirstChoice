@@ -27,6 +27,7 @@ import {
 import { ensureSeeded } from './src/db/seed.ts';
 import { makeDeliveryFree } from './src/db/free-delivery.ts';
 import { removeSampleOrders, removeSampleTicket } from './src/db/sample-cleanup.ts';
+import { fillTopSelling } from './src/db/top-selling.ts';
 import { applyCategoryPhotos } from './src/db/category-photos.ts';
 import { importMachinewalahCatalog, removeOldProducts } from './src/db/machinewalah-import.ts';
 import {
@@ -4119,6 +4120,7 @@ async function startServer() {
     await ensureSeeded();
     await importMachinewalahCatalog();
     await removeOldProducts();
+    await fillTopSelling();
     await makeDeliveryFree();
     await applyCategoryPhotos();
     await removeSampleOrders();

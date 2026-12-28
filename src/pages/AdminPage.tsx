@@ -2348,7 +2348,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                           checked={editingProduct.isFeatured}
                           onChange={(e) => setEditingProduct({ ...editingProduct, isFeatured: e.target.checked })}
                         />
-                        Featured
+                        Top Selling (home page)
                       </label>
                       <label className="inline-flex items-center gap-1.5 cursor-pointer">
                         <input
@@ -2526,7 +2526,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                     </label>
                     <label className="inline-flex items-center gap-1.5 cursor-pointer">
                       <input type="checkbox" checked={newProd.isFeatured} onChange={(e) => setNewProd({ ...newProd, isFeatured: e.target.checked })} />
-                      Featured
+                      Top Selling (home page)
                     </label>
                     <label className="inline-flex items-center gap-1.5 cursor-pointer">
                       <input type="checkbox" checked={newProd.isNewArrival} onChange={(e) => setNewProd({ ...newProd, isNewArrival: e.target.checked })} />

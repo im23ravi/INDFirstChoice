@@ -10,7 +10,7 @@ const CLEANUP_KEY = 'old_products_removed';
 // before the owner asked for the clean-up. Products added later are kept.
 const OLD_PRODUCTS_BEFORE = new Date('2026-12-26T07:16:34Z');
 
-// Shown under "Featured" on the home page; the first machines in the
+// Shown under "Top Selling Products" on the home page; the first machines in the
 // "Trending machines" row of machinewalah.in.
 const FEATURED_SKUS = ['IFC-P063', 'IFC-P078', 'IFC-P008', 'IFC-P022'];
 

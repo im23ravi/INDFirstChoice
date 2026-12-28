@@ -98,9 +98,9 @@ export function HomePage({
 
   const bestSellers = products.filter((p) => p.isBestSeller).slice(0, 4);
   const productTabs = [
-    { id: 'featured' as const, label: 'Featured', items: products.filter((p) => p.isFeatured) },
-    { id: 'new' as const, label: 'New Arrivals', items: products.filter((p) => p.isNewArrival) },
-    { id: 'deals' as const, label: 'Deals & Offers', items: products.filter((p) => p.isDeal) },
+    { id: 'featured' as const, label: 'Top Selling', heading: 'Top Selling Products', items: products.filter((p) => p.isFeatured) },
+    { id: 'new' as const, label: 'New Arrivals', heading: 'New Arrivals', items: products.filter((p) => p.isNewArrival) },
+    { id: 'deals' as const, label: 'Deals & Offers', heading: 'Deals & Offers', items: products.filter((p) => p.isDeal) },
   ].filter((tab) => tab.items.length > 0);
   const currentTab = productTabs.find((tab) => tab.id === activeTab) || productTabs[0];
 
@@ -342,7 +342,7 @@ export function HomePage({
         </section>
       )}
 
-      {/* Featured Products / New Arrivals / Deals & Offers */}
+      {/* Top Selling Products / New Arrivals / Deals & Offers */}
       {currentTab && (
       <section className="bg-[#F5F6F8] py-12 border-y border-neutral-200">
         <div className="mx-auto max-w-[1440px] px-4 lg:px-8">
@@ -350,29 +350,42 @@ export function HomePage({
             <div className="flex items-center gap-3">
               <span className="h-6 w-1.5 rounded-full bg-[#FFC107]" />
               <h2 className="text-xl sm:text-2xl font-extrabold text-[#101419]">
-                {productTabs.map((tab) => tab.label).join(', ')}
+                {currentTab.heading}
               </h2>
             </div>
 
-            <div className="flex items-center gap-1.5 rounded-lg bg-white p-1 border border-neutral-200 w-fit">
-              {productTabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`rounded-md px-3.5 py-1.5 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
-                    currentTab.id === tab.id ? 'bg-[#FFC107] text-[#101419]' : 'text-neutral-600 hover:text-[#101419]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
+              {productTabs.length > 1 && (
+                <div className="flex items-center gap-1.5 rounded-lg bg-white p-1 border border-neutral-200 w-fit">
+                  {productTabs.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`rounded-md px-3.5 py-1.5 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                        currentTab.id === tab.id ? 'bg-[#FFC107] text-[#101419]' : 'text-neutral-600 hover:text-[#101419]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate({ name: 'catalog' })}
+                className="inline-flex items-center gap-1 text-xs font-extrabold text-[#101419] hover:text-[#FF8500] cursor-pointer whitespace-nowrap"
+              >
+                <span>View All</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {currentTab.items.slice(0, 4).map((product) => (
+            {currentTab.items.slice(0, 8).map((product) => (
               <ProductCard
+                compact
                 key={product.id}
                 product={product}
                 brand={brandMap.get(product.brandId)}
@@ -464,6 +477,7 @@ export function HomePage({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {recentProducts.map((product) => (
               <ProductCard
+                compact
                 key={product.id}
                 product={product}
                 brand={brandMap.get(product.brandId)}
