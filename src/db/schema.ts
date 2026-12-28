@@ -104,6 +104,16 @@ export const phoneOtps = pgTable('phone_otps', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+/** What happened to each login code. The number is masked and the code is never stored. */
+export const otpDeliveries = pgTable('otp_deliveries', {
+  id: serial('id').primaryKey(),
+  phoneMasked: text('phone_masked').notNull(),
+  channel: text('channel').notNull(), // whatsapp | console
+  status: text('status').notNull(), // sent | failed
+  reason: text('reason').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const categories = pgTable('categories', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),

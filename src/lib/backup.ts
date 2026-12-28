@@ -59,8 +59,8 @@ const TABLES = BACKUP_TABLES.map((table) => {
   return { name: config.name, columns, key: columns.includes('id') ? 'id' : 'key' };
 });
 
-/** Tables left out on purpose: one-time OTPs are useless after a few minutes. */
-const NOT_BACKED_UP: PgTable[] = [schema.phoneOtps];
+/** Tables left out on purpose: login codes and their delivery log are of no use after a restore. */
+const NOT_BACKED_UP: PgTable[] = [schema.phoneOtps, schema.otpDeliveries];
 
 function assertAllTablesListed() {
   const missing = Object.values(schema).find(

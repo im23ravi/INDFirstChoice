@@ -4,11 +4,12 @@ import { ShoppingBag, Trash2, X } from 'lucide-react';
 import {
   auth,
   authFetch,
-  getInMemoryUserToken,
+  endPhoneSession,
+  hasPhoneSession,
   logOut,
   setInMemoryAdminToken,
   setTwoFactorProof,
-  setInMemoryUserToken,
+  setPhoneSession,
   signInWithGoogle,
 } from './lib/firebase.ts';
 import type {
@@ -37,6 +38,7 @@ import { ProductDetailPage } from './pages/ProductDetailPage.tsx';
 import { CartCheckoutPage, OrderConfirmationPage } from './pages/CartCheckoutPage.tsx';
 import { PaymentReturnPage } from './pages/PaymentReturnPage.tsx';
 import type { PaymentGateway } from './lib/gateways.ts';
+import type { LoginChannel } from './lib/login-code.ts';
 import { BulkOrdersPage } from './pages/BulkOrdersPage.tsx';
 import { AccountPage } from './pages/AccountPage.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
@@ -206,6 +208,7 @@ export default function App() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
   const [gateways, setGateways] = useState<PaymentGateway[]>([]);
+  const [loginChannel, setLoginChannel] = useState<LoginChannel>('whatsapp');
 
   const [user, setUser] = useState<UserProfile | null>(null);
   const [cart, setCart] = useState<CartItem[]>(() => loadLocal<CartItem[]>('machinzo_cart', []));
@@ -240,6 +243,7 @@ export default function App() {
       setReviews(data.reviews || []);
       if (data.settings) setSettings(data.settings);
       setGateways(data.paymentGateways || []);
+      if (data.loginChannel) setLoginChannel(data.loginChannel);
       setLoadError('');
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to connect to IND First Choice catalog.');
@@ -261,16 +265,16 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Firebase Auth listener (ignored when signed in via Mobile OTP token)
+  // Firebase Auth listener (ignored when signed in with a WhatsApp code)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
-        if (!getInMemoryUserToken()) {
+        if (!hasPhoneSession()) {
           setUser(null);
         }
         return;
       }
-      if (getInMemoryUserToken()) {
+      if (hasPhoneSession()) {
         return;
       }
       try {
@@ -289,14 +293,14 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // Restore a Mobile OTP sign-in after a page refresh
+  // Restore a WhatsApp code sign-in after a page refresh
   useEffect(() => {
-    if (!getInMemoryUserToken()) return;
+    if (!hasPhoneSession()) return;
     (async () => {
       try {
         const res = await authFetch('/api/account/me');
         if (res.status === 401) {
-          setInMemoryUserToken(null);
+          setPhoneSession(false);
           return;
         }
         if (!res.ok) return;
@@ -306,7 +310,7 @@ export default function App() {
           setWishlistIds(data.user.wishlist);
         }
       } catch {
-        // offline: keep the token and try again on the next visit
+        // offline: try again on the next visit
       }
     })();
   }, []);
@@ -544,8 +548,8 @@ export default function App() {
     setOtpModalOpen(true);
   };
 
-  const handleOtpAuthenticated = (token: string, loggedInUser: UserProfile, isNewUser: boolean) => {
-    setInMemoryUserToken(token);
+  const handleOtpAuthenticated = (loggedInUser: UserProfile, isNewUser: boolean) => {
+    setPhoneSession(true);
     setUser(loggedInUser);
     if (Array.isArray(loggedInUser.wishlist) && loggedInUser.wishlist.length > 0) {
       setWishlistIds(loggedInUser.wishlist);
@@ -553,7 +557,7 @@ export default function App() {
     showToast(
       isNewUser
         ? 'Mobile verified! Add your Email ID in Profile for GST invoices.'
-        : 'Signed in via Mobile OTP.',
+        : 'Signed in.',
     );
   };
 
@@ -561,7 +565,7 @@ export default function App() {
   const handleGoogleSignIn = async (): Promise<string | null> => {
     try {
       await signInWithGoogle();
-      setInMemoryUserToken(null);
+      if (hasPhoneSession()) await endPhoneSession().catch(() => undefined); // Google's own sign-in counts from here on
       showToast('Signed in successfully.');
       return null;
     } catch (err) {
@@ -583,10 +587,16 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    try {
+      if (hasPhoneSession()) await endPhoneSession();
+    } catch {
+      setPhoneSession(true);
+      showToast('Could not sign out. Check your internet connection and try again.');
+      return;
+    }
     await logOut();
     setInMemoryAdminToken(null);
     setTwoFactorProof(null);
-    setInMemoryUserToken(null);
     setUser(null);
     showToast('Signed out.');
     navigate({ name: 'home' });
@@ -979,9 +989,10 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile Number SMS OTP Login Modal */}
+      {/* Login with a code on WhatsApp, or with Google */}
       <OtpLoginModal
         open={otpModalOpen}
+        channel={loginChannel}
         onClose={() => setOtpModalOpen(false)}
         onAuthenticated={handleOtpAuthenticated}
         onGoogleSignIn={handleGoogleSignIn}

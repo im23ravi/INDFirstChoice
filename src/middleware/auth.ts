@@ -4,12 +4,10 @@ import { and, eq, like } from 'drizzle-orm';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
 import { users } from '../db/schema.ts';
+import { SERVER_SECRET } from '../lib/server-secret.ts';
 import { OWNER_SUBJECT, staffSubject, twoFactorStatus } from '../lib/two-factor.ts';
 
 const OWNER_EMAIL = (process.env['ADMIN_EMAIL'] || 'ravi02552@gmail.com').toLowerCase();
-
-// Ephemeral HMAC key for in-memory admin passcode sessions (process.env fallback)
-const ADMIN_TOKEN_SECRET = process.env['ADMIN_TOKEN_SECRET'] || crypto.randomBytes(32).toString('hex');
 
 export interface AuthenticatedContext {
   uid: string;
@@ -40,7 +38,7 @@ export function createAdminSessionToken(email: string): string {
       exp: Date.now() + 1000 * 60 * 60 * 8,
     }),
   ).toString('base64url');
-  const sig = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest('base64url');
+  const sig = crypto.createHmac('sha256', SERVER_SECRET).update(payload).digest('base64url');
   return `mcz_adm_${payload}.${sig}`;
 }
 
@@ -50,7 +48,7 @@ export function verifyAdminSessionToken(token: string): { email: string; role: s
   const parts = raw.split('.');
   if (parts.length !== 2) return null;
   const [payload, sig] = parts;
-  const expectedSig = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest('base64url');
+  const expectedSig = crypto.createHmac('sha256', SERVER_SECRET).update(payload).digest('base64url');
   const a = Buffer.from(sig);
   const b = Buffer.from(expectedSig);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
@@ -68,16 +66,35 @@ export function verifyAdminSessionToken(token: string): { email: string; role: s
   }
 }
 
+const CUSTOMER_SESSION_MS = 1000 * 60 * 60 * 24 * 7;
+// The __Host- prefix makes the browser insist on Secure and on this exact host
+const SESSION_COOKIE = '__Host-ifc_session';
+const SESSION_COOKIE_OPTIONS = { httpOnly: true, secure: true, sameSite: 'strict', path: '/' } as const;
+
+export function setCustomerSession(res: Response, token: string) {
+  res.cookie(SESSION_COOKIE, token, { ...SESSION_COOKIE_OPTIONS, maxAge: CUSTOMER_SESSION_MS });
+}
+
+export function clearCustomerSession(res: Response) {
+  res.clearCookie(SESSION_COOKIE, SESSION_COOKIE_OPTIONS);
+}
+
+export function readSessionCookie(req: Request): string {
+  const prefix = `${SESSION_COOKIE}=`;
+  const part = (req.headers.cookie || '').split(';').find((c) => c.trim().startsWith(prefix));
+  return part ? part.trim().slice(prefix.length) : '';
+}
+
 export function createCustomerSessionToken(userId: number, phone: string): string {
   const payload = Buffer.from(
     JSON.stringify({
       uid: userId,
       phone,
       kind: 'phone_otp',
-      exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+      exp: Date.now() + CUSTOMER_SESSION_MS,
     }),
   ).toString('base64url');
-  const sig = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(`usr:${payload}`).digest('base64url');
+  const sig = crypto.createHmac('sha256', SERVER_SECRET).update(`usr:${payload}`).digest('base64url');
   return `mcz_usr_${payload}.${sig}`;
 }
 
@@ -87,7 +104,7 @@ export function verifyCustomerSessionToken(token: string): { dbUserId: number; p
   const parts = raw.split('.');
   if (parts.length !== 2) return null;
   const [payload, sig] = parts;
-  const expectedSig = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(`usr:${payload}`).digest('base64url');
+  const expectedSig = crypto.createHmac('sha256', SERVER_SECRET).update(`usr:${payload}`).digest('base64url');
   const a = Buffer.from(sig);
   const b = Buffer.from(expectedSig);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
@@ -228,7 +245,7 @@ export function isOwnerEmail(email: string): boolean {
 /** Proof that the second step was done. `enabledAt` ties it to the current setup, so a reset ends older proofs. */
 export function createTwoFactorProof(subject: string, enabledAt: string): string {
   const payload = Buffer.from(JSON.stringify({ subject, enabledAt, exp: Date.now() + 1000 * 60 * 60 * 8 })).toString('base64url');
-  const sig = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(`2fa:${payload}`).digest('base64url');
+  const sig = crypto.createHmac('sha256', SERVER_SECRET).update(`2fa:${payload}`).digest('base64url');
   return `${payload}.${sig}`;
 }
 
@@ -236,7 +253,7 @@ function isValidTwoFactorProof(proof: string, subject: string, enabledAt: string
   const [payload, sig, extra] = proof.split('.');
   if (!payload || !sig || extra !== undefined) return false;
   const a = Buffer.from(sig);
-  const b = Buffer.from(crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(`2fa:${payload}`).digest('base64url'));
+  const b = Buffer.from(crypto.createHmac('sha256', SERVER_SECRET).update(`2fa:${payload}`).digest('base64url'));
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
   const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { subject: string; enabledAt: string; exp: number };
   return parsed.subject === subject && parsed.enabledAt === enabledAt && Date.now() < parsed.exp;
@@ -260,11 +277,33 @@ async function resolveAuthFromRequest(req: Request): Promise<AuthenticatedContex
   }
 }
 
-async function resolveFirstStep(req: Request): Promise<AuthenticatedContext | null> {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+/** A login with a WhatsApp code lives only in its cookie, which page scripts can't read. */
+async function resolveCustomerCookie(req: Request): Promise<AuthenticatedContext | null> {
+  const customerSession = verifyCustomerSessionToken(readSessionCookie(req));
+  if (!customerSession) return null;
+  try {
+    const rows = await db.select().from(users).where(eq(users.id, customerSession.dbUserId)).limit(1);
+    if (rows.length === 0) return null;
+    const dbUser = rows[0];
+    return {
+      uid: dbUser.uid,
+      email: dbUser.email,
+      phone: dbUser.phone,
+      dbUserId: dbUser.id,
+      role: dbUser.role,
+      permissions: dbUser.permissions,
+      authMethod: 'phone_otp',
+    };
+  } catch (error) {
+    console.error('Customer session lookup failed:', error);
     return null;
   }
+}
+
+async function resolveFirstStep(req: Request): Promise<AuthenticatedContext | null> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) return resolveCustomerCookie(req);
+  if (!authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice('Bearer '.length).trim();
   if (!token) return null;
 
@@ -279,27 +318,6 @@ async function resolveFirstStep(req: Request): Promise<AuthenticatedContext | nu
       isAdminSession: true,
       authMethod: 'admin_passcode',
     };
-  }
-
-  const customerSession = verifyCustomerSessionToken(token);
-  if (customerSession) {
-    try {
-      const rows = await db.select().from(users).where(eq(users.id, customerSession.dbUserId)).limit(1);
-      if (rows.length === 0) return null;
-      const dbUser = rows[0];
-      return {
-        uid: dbUser.uid,
-        email: dbUser.email,
-        phone: dbUser.phone,
-        dbUserId: dbUser.id,
-        role: dbUser.role,
-        permissions: dbUser.permissions,
-        authMethod: 'phone_otp',
-      };
-    } catch (error) {
-      console.error('Customer session lookup failed:', error);
-      return null;
-    }
   }
 
   try {

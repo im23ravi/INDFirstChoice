@@ -365,14 +365,14 @@ export function CartCheckoutPage({
                 {!user && (
                   <div className="rounded-xl border border-neutral-200 bg-white p-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="text-xs text-neutral-700">
-                      Checking out as <strong>Guest Buyer</strong>. Sign in with your mobile OTP to save addresses and track orders in your dashboard.
+                      Checking out as <strong>Guest Buyer</strong>. Sign in with a code on WhatsApp to save addresses and track orders in your dashboard.
                     </div>
                     <button
                       type="button"
                       onClick={onSignIn}
                       className="rounded-lg bg-[#101419] px-4 py-2 text-xs font-bold text-[#FFC107] cursor-pointer"
                     >
-                      Sign In with Mobile OTP
+                      Sign In with WhatsApp
                     </button>
                   </div>
                 )}
