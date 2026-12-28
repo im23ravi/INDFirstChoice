@@ -127,7 +127,7 @@ interface AdminDashboardData {
   stockAdjustments: Array<{ id: number; sku: string; delta: number; reason: string; warehouse: string; performedBy: string; createdAt: string }>;
   auditLogs: Array<{ id: number; actorEmail: string; action: string; entityType: string; entityId: string; details: string; createdAt: string }>;
   settings: SiteSettings;
-  integrations: { razorpayConfigured: boolean; phonePeConfigured: boolean; razorpayMode: PaymentMode; phonePeMode: PaymentMode; delhiveryConfigured: boolean; emailConfigured: boolean; testMode: boolean; delhiveryBookingEnabled: boolean; paymentMode: PaymentMode };
+  integrations: { razorpayConfigured: boolean; phonePeConfigured: boolean; razorpayMode: PaymentMode; phonePeMode: PaymentMode; delhiveryConfigured: boolean; delhiveryTracking: { checkedAt: string | null; error: string }; emailConfigured: boolean; testMode: boolean; delhiveryBookingEnabled: boolean; paymentMode: PaymentMode };
   backupProblem: string;
 }
 
@@ -214,6 +214,12 @@ const SECTION_PERMISSION: Partial<Record<AdminSection, StaffPermission>> = {
   settings: 'settings',
   audit_logs: 'settings',
 };
+
+/** The courier's latest scan in one line, or '' before the first one. */
+function courierNews(ord: Order): string {
+  const ev = ord.trackingHistory.filter((e) => e.source === 'delhivery').at(-1);
+  return ev ? [ev.status, ev.location, ev.timestamp].filter(Boolean).join(' · ') : '';
+}
 
 export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onViewStore, onSignOut }: AdminPageProps) {
   const [authStatus, setAuthStatus] = useState<{
@@ -3334,6 +3340,9 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                         {ord.shippingAddress.city}, {ord.shippingAddress.pincode} · {ord.paymentMethod.toUpperCase()} ({ord.paymentStatus}) · AWB:{' '}
                         <span className="font-mono">{ord.awbNumber || 'Unassigned'}</span>
                       </div>
+                      {['shipped', 'in_transit'].includes(ord.orderStatus) && courierNews(ord) && (
+                        <div className="mt-0.5 text-[11px] font-semibold text-[#101419]">Delhivery: {courierNews(ord)}</div>
+                      )}
                       {ord.paymentMethod === 'cod' && (ord.advancePaidInr ?? 0) > 0 && (
                         <div className="mt-0.5 text-[11px] font-semibold text-emerald-700">
                           10% Advance Paid: <span className="font-mono">{formatINR(ord.advancePaidInr!)}</span> · COD Balance Due:{' '}
@@ -5790,6 +5799,15 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                   </div>
                   <div className="rounded-lg bg-[#F5F6F8] px-3 py-2">
                     Delhivery: <strong>{!data.integrations.delhiveryConfigured ? 'No token' : data.integrations.delhiveryBookingEnabled ? 'PIN check and booking on' : 'PIN check only (booking off until payments are live)'}</strong>
+                    {data.integrations.delhiveryConfigured && (
+                      <div className={data.integrations.delhiveryTracking.error ? 'text-red-700' : 'text-neutral-600'}>
+                        Live tracking:{' '}
+                        {data.integrations.delhiveryTracking.error ||
+                          (data.integrations.delhiveryTracking.checkedAt
+                            ? `last checked ${new Date(data.integrations.delhiveryTracking.checkedAt).toLocaleString('en-IN')}`
+                            : 'on, starts with the first dispatched order')}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

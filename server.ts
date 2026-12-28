@@ -39,6 +39,7 @@ import {
   STAFF_ROLES,
   type AuthRequest,
 } from './src/middleware/auth.ts';
+import { latestCourierEvent, syncDelhiveryTracking, trackingSync } from './src/lib/delhivery-tracking.ts';
 import { checkPinServiceability, createDelhiveryShipment, delhiveryBookingEnabled, delhiveryConfigured } from './src/lib/logistics.ts';
 import {
   canRefundOnline,
@@ -930,6 +931,7 @@ async function startServer() {
       res.json({
         orderNumber: ord.orderNumber,
         orderStatus: ord.orderStatus,
+        courierStatus: ['shipped', 'in_transit'].includes(ord.orderStatus) ? (latestCourierEvent(ord.trackingHistory)?.status ?? '') : '',
         paymentStatus: ord.paymentStatus,
         courierPartner: ord.courierPartner,
         awbNumber: ord.awbNumber,
@@ -1688,6 +1690,7 @@ async function startServer() {
           razorpayMode: gatewayMode('razorpay'),
           phonePeMode: gatewayMode('phonepe'),
           delhiveryConfigured: delhiveryConfigured(),
+          delhiveryTracking: trackingSync(),
           emailConfigured: emailConfigured(),
           delhiveryBookingEnabled: delhiveryBookingEnabled(),
           paymentMode: paymentMode(),
@@ -4007,6 +4010,11 @@ async function startServer() {
   };
   setInterval(checkPhonePe, 60_000).unref();
   checkPhonePe();
+  const followShipments = () => {
+    syncDelhiveryTracking().catch((err) => console.error('Delhivery tracking failed:', err));
+  };
+  setInterval(followShipments, 10 * 60_000).unref();
+  followShipments();
   if (isTestMode()) console.warn('APP_TEST_MODE is on: payments are simulated. Never use this on a live site.');
 
   app.listen(PORT, '0.0.0.0', () => {

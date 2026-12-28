@@ -20,6 +20,7 @@ See `.env.example` for the full list. The ones that matter before going live:
 - `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_OTP_TEMPLATE`: without them mobile login is switched off and the login page says so.
 - `TRUST_PROXY_HOPS`: the number of proxies in front of the server. If it is wrong, all visitors share one address and the limit of 10 codes per hour blocks everyone.
 - `DELHIVERY_API_TOKEN`, `DELHIVERY_PICKUP_NAME`: optional. Without them the admin types in the AWB / LR number.
+  With the token, live tracking is on too (`src/lib/delhivery-tracking.ts`): every 10 minutes the scans of shipped orders are read from Delhivery's parcel (B2C) tracking API. Freight (B2B) LR numbers use another Delhivery API and are not followed. An order moves to In Transit and Delivered by itself. A parcel on its way back never changes the order: the shop gets an email and decides.
 - `SMTP_*`: optional. Without them no order emails are sent.
 - `APP_TEST_MODE=true`: for trying the app out. Simulates payments. Never set it on a live site.
 

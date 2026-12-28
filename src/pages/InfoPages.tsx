@@ -120,6 +120,7 @@ export function TrackOrderPage({ initialOrderNumber }: { initialOrderNumber?: st
   const [trackingData, setTrackingData] = useState<{
     orderNumber: string;
     orderStatus: string;
+    courierStatus: string;
     paymentStatus: string;
     courierPartner: string;
     awbNumber: string;
@@ -156,6 +157,26 @@ export function TrackOrderPage({ initialOrderNumber }: { initialOrderNumber?: st
       lookupOrder(initialOrderNumber);
     }
   }, [initialOrderNumber]);
+
+  // Keeps an open page current while the parcel is on its way
+  const followed = trackingData && ['shipped', 'in_transit'].includes(trackingData.orderStatus) ? trackingData.orderNumber : '';
+  useEffect(() => {
+    if (!followed) return;
+    let stopped = false;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/orders/track/${encodeURIComponent(followed)}`);
+        const fresh = res.ok ? await res.json() : null;
+        if (fresh && !stopped) setTrackingData(fresh);
+      } catch {
+        // offline for a moment: the last known status stays on screen
+      }
+    }, 2 * 60_000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [followed]);
 
   return (
     <div className="bg-[#F5F6F8] min-h-screen py-10">
@@ -200,7 +221,7 @@ export function TrackOrderPage({ initialOrderNumber }: { initialOrderNumber?: st
               </div>
               <div>
                 <div className="text-neutral-500">Status</div>
-                <div className="font-bold text-[#FF8500] uppercase">{trackingData.orderStatus.replace(/_/g, ' ')}</div>
+                <div className="font-bold text-[#FF8500] uppercase">{trackingData.courierStatus || trackingData.orderStatus.replace(/_/g, ' ')}</div>
               </div>
               <div>
                 <div className="text-neutral-500">Courier & AWB</div>
@@ -215,7 +236,7 @@ export function TrackOrderPage({ initialOrderNumber }: { initialOrderNumber?: st
             <div className="space-y-4">
               <h2 className="text-sm font-extrabold text-[#101419]">Shipment Milestones</h2>
               <div className="space-y-4 border-l-2 border-[#FFC107] pl-5">
-                {trackingData.trackingHistory.map((ev, idx) => (
+                {[...trackingData.trackingHistory].reverse().map((ev, idx) => (
                   <div key={idx} className="space-y-0.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-extrabold text-[#101419]">{ev.status}</span>
