@@ -106,7 +106,8 @@ export function AccountPage({
     try {
       const res = await authFetch(`/api/account/orders/${orderId}/payment`);
       const data = await res.json();
-      if (res.ok) setPayment(data as PaymentRequest);
+      if (res.ok && data.payment) setPayment(data as PaymentRequest);
+      else if (res.ok) setOrders((prev) => prev.map((o) => (o.id === data.order.id ? data.order : o))); // already paid
       else setPayError(data.error || 'Unable to start the payment.');
     } catch {
       setPayError('Network error. Please try again.');

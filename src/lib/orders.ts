@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { counters, coupons, orders, products, type OrderItemRecord, type ProductVariant } from '../db/schema.ts';
 
@@ -282,7 +282,7 @@ export async function cancelOrder(tx: Tx, ord: Order, title: string, reason: str
 
 /** Fields to store when goods leave: takes them out of reserved stock and issues the invoice number. */
 export async function shipmentPatch(tx: Tx, ord: Order): Promise<Partial<typeof orders.$inferInsert>> {
-  if (['pending', 'cod_advance_pending', 'failed'].includes(ord.paymentStatus) && ['razorpay', 'cod'].includes(ord.paymentMethod)) {
+  if (['pending', 'cod_advance_pending', 'failed'].includes(ord.paymentStatus) && ['razorpay', 'phonepe', 'cod'].includes(ord.paymentMethod)) {
     throw new UserFacingError('Payment is not received for this order yet. Mark it paid before dispatch.', 409);
   }
   if (ord.stockState === 'reserved') await releaseStock(tx, ord.items, { fromReserved: true, to: null });
@@ -351,23 +351,28 @@ export async function recordPayment(orderId: number, paymentId: string): Promise
   });
 }
 
-/** Frees stock held by online orders that were never paid. */
+/** Cancels an unpaid order, unless it was paid or got a new payment attempt since it was looked up. */
+export async function expireOrder(id: number, paymentRef: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const ord = await lockOrder(tx, id);
+    if (ord.orderStatus !== 'new' || !['pending', 'cod_advance_pending'].includes(ord.paymentStatus)) return;
+    if (ord.razorpayOrderId !== paymentRef) return;
+    await cancelOrder(tx, ord, 'Order Expired', 'Payment was not completed in time, so the order was cancelled.');
+  });
+}
+
+/** Frees stock held by online orders that were never paid. PhonePe orders are asked about first, see reconcilePhonePe. */
 export async function expireUnpaidOrders(): Promise<void> {
   const stale = await db
-    .select({ id: orders.id })
+    .select({ id: orders.id, ref: orders.razorpayOrderId })
     .from(orders)
     .where(
       and(
+        ne(orders.paymentGateway, 'phonepe'),
         eq(orders.orderStatus, 'new'),
         inArray(orders.paymentStatus, ['pending', 'cod_advance_pending']),
         lt(orders.createdAt, new Date(Date.now() - UNPAID_HOLD_MS)),
       ),
     );
-  for (const { id } of stale) {
-    await db.transaction(async (tx) => {
-      const ord = await lockOrder(tx, id);
-      if (ord.orderStatus !== 'new' || !['pending', 'cod_advance_pending'].includes(ord.paymentStatus)) return;
-      await cancelOrder(tx, ord, 'Order Expired', 'Payment was not completed in time, so the order was cancelled.');
-    });
-  }
+  for (const { id, ref } of stale) await expireOrder(id, ref);
 }

@@ -45,15 +45,25 @@ import {
 import { checkPinServiceability, createDelhiveryShipment, delhiveryBookingEnabled, delhiveryConfigured } from './src/lib/logistics.ts';
 import {
   canRefundOnline,
-  createRazorpayPaymentOrder,
   ensurePaymentCaptured,
-  existingPaymentOrder,
-  onlinePaymentsAvailable,
-  paymentMode,
   refundRazorpayPayment,
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
 } from './src/lib/razorpay.ts';
+import { verifyPhonePeWebhook } from './src/lib/phonepe.ts';
+import { availableGateways, gatewayMode, paymentMode, phonePeCredentials } from './src/lib/gateways.ts';
+import {
+  dueOnline,
+  handlePhonePeEvent,
+  openPayment,
+  orderByPhonePeRef,
+  reconcilePhonePe,
+  refundThroughPhonePe,
+  resumePayment,
+  settlePhonePe,
+  settlePhonePeRefund,
+  settleSimulatedPhonePe,
+} from './src/lib/payments.ts';
 import {
   amountReceived,
   assertInStock,
@@ -73,6 +83,7 @@ import {
   redeemCoupon,
   reserveStock,
   shipmentPatch,
+  UNPAID_HOLD_MS,
   UserFacingError,
   awaitsPayment,
   countsAsSale,
@@ -288,7 +299,8 @@ const orderCreateSchema = z.object({
     )
     .min(1),
   couponCode: z.string().max(40).optional().default(''),
-  paymentMethod: z.enum(['razorpay', 'cod']),
+  paymentMethod: z.enum(['razorpay', 'phonepe', 'cod']),
+  advanceGateway: z.enum(['razorpay', 'phonepe']).optional(), // takes the COD advance
   notes: z.string().max(500).optional().default(''),
 });
 
@@ -354,6 +366,20 @@ async function startServer() {
 
   app.use(express.json({ limit: '4mb' }));
 
+  app.post('/api/webhooks/phonepe', async (req, res) => {
+    if (!verifyPhonePeWebhook(String(req.headers['authorization'] || ''))) {
+      res.status(401).json({ error: 'Invalid webhook credentials' });
+      return;
+    }
+    try {
+      await handlePhonePeEvent(req.body?.payload ?? {});
+      res.json({ received: true });
+    } catch (err) {
+      console.error('PhonePe webhook error:', err);
+      res.status(500).json({ error: 'Webhook processing error' });
+    }
+  });
+
   // Healthcheck
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'ind-first-choice-api' });
@@ -361,7 +387,7 @@ async function startServer() {
 
   // ==================== SEO & FEEDS ====================
   const getBaseUrl = (req: Request) =>
-    (process.env['APP_URL'] || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    (/^https?:\/\//.test(process.env['APP_URL'] || '') ? process.env['APP_URL']! : `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
 
   const toAbsAssetUrl = (base: string, raw: string) => {
     if (!raw) return `${base}/assets/og-ind-first-choice.jpg`;
@@ -526,6 +552,7 @@ async function startServer() {
         cmsPages: allCms,
         reviews: allReviews,
         settings: config,
+        paymentGateways: availableGateways(),
       });
     } catch (err) {
       console.error('Bootstrap error:', err);
@@ -627,7 +654,8 @@ async function startServer() {
       const codMax = Number(config['codMaxOrderInr'] ?? 75000);
       const freeThreshold = Number(config['freeShippingThresholdInr'] ?? 0);
 
-      if (!onlinePaymentsAvailable()) {
+      const gateways = availableGateways();
+      if (gateways.length === 0) {
         res.status(503).json({ error: 'Online payment is not available right now. Please contact us to place your order.' });
         return;
       }
@@ -718,7 +746,7 @@ async function startServer() {
 
       if (data.paymentMethod === 'cod' && totalInr > codMax) {
         res.status(400).json({
-          error: `COD is supported up to ₹${codMax.toLocaleString('en-IN')}. Please select Online Payment (Razorpay) or Request Bulk Quote.`,
+          error: `COD is supported up to ₹${codMax.toLocaleString('en-IN')}. Please select online payment or Request Bulk Quote.`,
         });
         return;
       }
@@ -732,7 +760,13 @@ async function startServer() {
       const codAdvanceInr = isCod ? Math.round(totalInr * 0.1) : totalInr;
       const codBalanceInr = isCod ? Math.max(0, totalInr - codAdvanceInr) : 0;
 
-      const razorpayPayload = await createRazorpayPaymentOrder(codAdvanceInr, orderNumber);
+      const gateway = data.paymentMethod === 'cod' ? (data.advanceGateway ?? gateways[0]) : data.paymentMethod;
+      const { ref, paymentUrl, payment } = await openPayment(gateway, {
+        orderNumber,
+        amountInr: codAdvanceInr,
+        holdEndsAt: Date.now() + UNPAID_HOLD_MS,
+        baseUrl: getBaseUrl(req),
+      });
 
       const created = await db.transaction(async (tx) => {
         await reserveStock(tx, dbItems);
@@ -760,7 +794,9 @@ async function startServer() {
           codBalanceInr,
           paymentMethod: data.paymentMethod,
           paymentStatus: isCod ? 'cod_advance_pending' : 'pending',
-          razorpayOrderId: razorpayPayload.razorpayOrderId,
+          paymentGateway: gateway,
+          razorpayOrderId: ref,
+          paymentUrl,
           orderStatus: 'new',
           courierPartner: pinCheck.carrier,
           trackingHistory: [
@@ -779,10 +815,7 @@ async function startServer() {
 
       res.status(201).json({
         order: created[0],
-        razorpay: {
-          ...razorpayPayload,
-          amountInr: codAdvanceInr,
-        },
+        payment,
         codAdvanceInr,
         codBalanceInr,
       });
@@ -804,14 +837,14 @@ async function startServer() {
       // The signature must belong to this order's own Razorpay order, so one payment can't confirm another order.
       if (
         !existing ||
+        existing.paymentGateway !== 'razorpay' ||
         req.body?.razorpayOrderId !== existing.razorpayOrderId ||
         !verifyRazorpayPaymentSignature(existing.razorpayOrderId, paymentId, signature)
       ) {
         res.status(400).json({ error: 'Payment verification failed.' });
         return;
       }
-      const dueInr = existing.paymentMethod === 'cod' ? existing.totalInr - existing.codBalanceInr : existing.totalInr;
-      if (!(await ensurePaymentCaptured(paymentId, existing.razorpayOrderId, dueInr))) {
+      if (!(await ensurePaymentCaptured(paymentId, existing.razorpayOrderId, dueOnline(existing)))) {
         res.status(400).json({ error: 'Payment is not completed yet. If money was deducted, it will be confirmed shortly.' });
         return;
       }
@@ -827,6 +860,40 @@ async function startServer() {
     }
   });
 
+  // Called by the page the customer comes back to from PhonePe
+  app.post('/api/payments/phonepe/status', rateLimit(120, 60_000), async (req, res) => {
+    try {
+      const existing = await orderByPhonePeRef(String(req.body?.ref || ''));
+      if (!existing) throw new UserFacingError('Payment not found.', 404);
+      let order = existing;
+      let state = 'COMPLETED';
+      if (req.body?.simulate === true) order = await settleSimulatedPhonePe(existing);
+      else if (!existing.razorpayPaymentId) ({ order, state } = await settlePhonePe(existing, existing.razorpayOrderId));
+      if (order.orderStatus === 'cancelled') {
+        throw new UserFacingError(
+          order.razorpayPaymentId
+            ? 'This order had already expired. Your payment will be refunded.'
+            : 'This order has expired. Please place it again.',
+          409,
+        );
+      }
+      if (state === 'COMPLETED') res.json({ status: 'paid', order });
+      else res.json({ status: state === 'PENDING' ? 'pending' : 'failed', orderNumber: order.orderNumber });
+    } catch (err) {
+      sendError(res, err, 'We could not check your payment. If money was deducted, it will be confirmed shortly.');
+    }
+  });
+
+  app.post('/api/payments/phonepe/retry', rateLimit(20, 60_000), async (req, res) => {
+    try {
+      const existing = await orderByPhonePeRef(String(req.body?.ref || ''));
+      if (!existing) throw new UserFacingError('Payment not found.', 404);
+      res.json(await resumePayment(existing, getBaseUrl(req)));
+    } catch (err) {
+      sendError(res, err, 'Unable to start the payment.');
+    }
+  });
+
   // Payment details for an unpaid order, so the customer can try again
   app.get('/api/account/orders/:id/payment', requireAuth, async (req: AuthRequest, res) => {
     try {
@@ -835,24 +902,7 @@ async function startServer() {
         res.status(404).json({ error: 'Order not found.' });
         return;
       }
-      const unpaid = ['pending', 'cod_advance_pending'].includes(ord.paymentStatus);
-      if (!unpaid || ord.orderStatus === 'cancelled' || !ord.razorpayOrderId) {
-        res.status(409).json({ error: 'This order can no longer be paid online.' });
-        return;
-      }
-      const dueInr = ord.paymentMethod === 'cod' ? ord.totalInr - ord.codBalanceInr : ord.totalInr;
-      // An order placed before Razorpay keys were added has a simulated id that Razorpay doesn't know
-      if (ord.razorpayOrderId.startsWith('order_test_') && paymentMode() !== 'simulated') {
-        const fresh = await createRazorpayPaymentOrder(dueInr, ord.orderNumber);
-        const [updated] = await db
-          .update(orders)
-          .set({ razorpayOrderId: fresh.razorpayOrderId, updatedAt: new Date() })
-          .where(eq(orders.id, ord.id))
-          .returning();
-        res.json({ order: updated, razorpay: { ...fresh, amountInr: dueInr } });
-        return;
-      }
-      res.json({ order: ord, razorpay: { ...existingPaymentOrder(ord.razorpayOrderId, dueInr), amountInr: dueInr } });
+      res.json(await resumePayment(ord, getBaseUrl(req)));
     } catch (err) {
       sendError(res, err, 'Unable to load payment details.');
     }
@@ -1762,7 +1812,10 @@ async function startServer() {
         auditLogs: can('settings') ? allLogs : [],
         settings: config,
         integrations: {
-          razorpayConfigured: Boolean(process.env['RAZORPAY_KEY_ID'] && process.env['RAZORPAY_KEY_SECRET']),
+          razorpayConfigured: gatewayMode('razorpay') !== 'simulated',
+          phonePeConfigured: phonePeCredentials() !== null,
+          razorpayMode: gatewayMode('razorpay'),
+          phonePeMode: gatewayMode('phonepe'),
           delhiveryConfigured: delhiveryConfigured(),
           emailConfigured: emailConfigured(),
           delhiveryBookingEnabled: delhiveryBookingEnabled(),
@@ -2884,7 +2937,7 @@ async function startServer() {
     }
   });
 
-  // Refunds the amount received: through Razorpay when it was paid there, otherwise records a bank/UPI reference
+  // Refunds the amount received: through the gateway when it was paid there, otherwise records a bank/UPI reference
   app.post('/api/admin/orders/:id/refund', requireAdmin, async (req: AuthRequest, res) => {
     try {
       if (!['admin', 'manager'].includes(req.authCtx!.role)) {
@@ -2898,6 +2951,39 @@ async function startServer() {
       if (!['refund_pending', 'refund_processing'].includes(ord.paymentStatus)) {
         throw new UserFacingError('There is no refund waiting on this order.', 409);
       }
+      if (ord.paymentGateway === 'phonepe') {
+        // A refund that PhonePe is still working on must not be paid a second time by bank.
+        if (ord.paymentStatus === 'refund_processing' && ord.refundReference) {
+          const checked = await settlePhonePeRefund(ord);
+          if (checked.paymentStatus === 'refund_processing') {
+            throw new UserFacingError('PhonePe is still processing this refund. It updates here on its own.', 409);
+          }
+          if (checked.paymentStatus === 'refund_pending') {
+            throw new UserFacingError('PhonePe could not complete this refund. Try again, or refund by bank or UPI.', 409);
+          }
+          res.json({ order: checked });
+          return;
+        }
+        const throughPhonePe =
+          !reference &&
+          phonePeCredentials() !== null &&
+          ord.razorpayPaymentId !== '' &&
+          !ord.razorpayPaymentId.startsWith('pay_test_') &&
+          ord.refundAmountInr <= ord.advancePaidInr;
+        if (throughPhonePe) {
+          const refunding = await refundThroughPhonePe(ord);
+          await logAudit(
+            req.authCtx!.email,
+            'REFUND_ORDER',
+            'order',
+            refunding.orderNumber,
+            `₹${refunding.refundAmountInr} | PhonePe ${refunding.refundReference}`,
+          );
+          res.json({ order: refunding });
+          return;
+        }
+      }
+
       // COD balance collected in cash can't go back through Razorpay, only the online part can.
       // A typed reference means the admin already paid it back another way.
       const online = !reference && canRefundOnline(ord.razorpayPaymentId) && ord.refundAmountInr <= ord.advancePaidInr;
@@ -3739,7 +3825,7 @@ async function startServer() {
         verification = bizConfig['googleSiteVerification'].trim();
       }
 
-      if (['/admin', '/cart', '/checkout', '/account', '/order-confirmation'].some((p) => reqPath === p || reqPath.startsWith(`${p}/`))) {
+      if (['/admin', '/cart', '/checkout', '/account', '/order-confirmation', '/payment-return'].some((p) => reqPath === p || reqPath.startsWith(`${p}/`))) {
         robots = 'noindex, nofollow';
       } else if (reqPath === '/catalog') {
         title = 'Industrial Equipment Catalog | IND First Choice';
@@ -4005,6 +4091,11 @@ async function startServer() {
   };
   setInterval(releaseUnpaid, 5 * 60_000).unref();
   releaseUnpaid();
+  const checkPhonePe = () => {
+    reconcilePhonePe().catch((err) => console.error('PhonePe check failed:', err));
+  };
+  setInterval(checkPhonePe, 60_000).unref();
+  checkPhonePe();
   if (isTestMode()) console.warn('APP_TEST_MODE is on: payments and OTP are simulated. Never use this on a live site.');
 
   app.listen(PORT, '0.0.0.0', () => {

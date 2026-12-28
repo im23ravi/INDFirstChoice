@@ -6,7 +6,7 @@ Complete full-stack industrial e-commerce marketplace built for the Indian marke
 
 - **Frontend (`src/`)**: Responsive storefront (`HomePage`, `CatalogPage`, `ProductDetailPage`, `CartCheckoutPage`, `BulkOrdersPage`, `AccountPage`, `AdminPage`, `InfoPages`, `DocumentModal`) with Machinzo brand identity (`#FFC107` Industrial Yellow, `#101419` Black, `#FFFFFF` White, `#F5F6F8` Light Grey, `#FF8500` Accent Orange) and `Manrope` + `JetBrains Mono` typography.
 - **Database (`src/db/schema.ts`)**: 14 PostgreSQL tables (`users`, `categories`, `brands`, `products`, `coupons`, `orders`, `quotations`, `reviews`, `support_tickets`, `stock_adjustments`, `banners`, `cms_pages`, `site_settings`, `audit_logs`).
-- **Backend (`server.ts`)**: REST APIs for catalog search & filtering, Delhivery PIN serviceability & AWB dispatch (`src/lib/logistics.ts`), Razorpay payment order creation & HMAC-SHA256 verification/webhooks (`src/lib/razorpay.ts`), customer accounts, B2B RFQ quotations, RBAC admin endpoints, CSV bulk import/export, `sitemap.xml`, `robots.txt`, and Google Merchant XML feed (`/api/feeds/google-merchant.xml`).
+- **Backend (`server.ts`)**: REST APIs for catalog search & filtering, Delhivery PIN serviceability & AWB dispatch (`src/lib/logistics.ts`), Razorpay payment order creation & HMAC-SHA256 verification/webhooks (`src/lib/razorpay.ts`), PhonePe Standard Checkout v2 payments, refunds and webhooks (`src/lib/phonepe.ts`, `src/lib/payments.ts`), customer accounts, B2B RFQ quotations, RBAC admin endpoints, CSV bulk import/export, `sitemap.xml`, `robots.txt`, and Google Merchant XML feed (`/api/feeds/google-merchant.xml`).
 
 ## Environment Variables (`.env.example`)
 
@@ -15,7 +15,8 @@ Configure confidential credentials in your server environment / AI Studio Secret
 See `.env.example` for the full list. The ones that matter before going live:
 
 - `ADMIN_PASSCODE` and `ADMIN_TOKEN_SECRET`: required. The admin panel can't be claimed from the browser on a live site.
-- `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`: without them checkout is switched off.
+- `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and/or `PHONEPE_CLIENT_ID`, `PHONEPE_CLIENT_SECRET`, `PHONEPE_CLIENT_VERSION`, `PHONEPE_WEBHOOK_USERNAME`, `PHONEPE_WEBHOOK_PASSWORD`: at least one payment gateway. Without any, checkout is switched off. A gateway on test keys is hidden while another one is live.
+- `APP_URL`: the site's public address. PhonePe sends customers back to it after payment.
 - One SMS provider (`FAST2SMS_API_KEY`, or the MSG91 or Twilio group): without it OTP login is switched off.
 - `DELHIVERY_API_TOKEN`, `DELHIVERY_PICKUP_NAME`: optional. Without them the admin types in the AWB / LR number.
 - `SMTP_*`: optional. Without them no order emails are sent.

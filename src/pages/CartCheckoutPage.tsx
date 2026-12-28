@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   CreditCard,
+  Smartphone,
   FileText,
   Lock,
   ShieldCheck,
@@ -19,7 +20,8 @@ import type {
 import { formatINR, validateGstin } from '../utils/format.ts';
 import { canonicalState, computeOrderGst } from '../utils/gst.ts';
 import { optionalAuthFetch } from '../lib/firebase.ts';
-import type { PaymentRequest } from '../lib/checkout.ts';
+import { GATEWAY_NAMES, type PaymentRequest } from '../lib/checkout.ts';
+import type { PaymentGateway } from '../lib/gateways.ts';
 import { PaymentModal } from '../components/PaymentModal.tsx';
 import { StateSelect } from '../components/StateSelect.tsx';
 
@@ -28,6 +30,7 @@ interface CartCheckoutPageProps {
   cart: CartItem[];
   user: UserProfile | null;
   settings: SiteSettings;
+  gateways: PaymentGateway[];
   onUpdateQty: (sku: string, qty: number) => void;
   onRemoveItem: (sku: string) => void;
   onClearCart: () => void;
@@ -41,6 +44,7 @@ export function CartCheckoutPage({
   cart,
   user,
   settings,
+  gateways,
   onUpdateQty,
   onRemoveItem,
   onClearCart,
@@ -73,7 +77,9 @@ export function CartCheckoutPage({
   const [billState, setBillState] = useState('');
   const [billPin, setBillPin] = useState('');
 
-  const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'cod'>('razorpay');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentGateway | 'cod'>(gateways[0] ?? 'razorpay');
+  const [chosenAdvance, setChosenAdvance] = useState<PaymentGateway | null>(null);
+  const advanceGateway = chosenAdvance ?? gateways[0] ?? 'razorpay';
   const [notes, setNotes] = useState('');
   const [shippingCheck, setShippingCheck] = useState<ServiceabilityResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -82,6 +88,11 @@ export function CartCheckoutPage({
   // An order that is placed but not paid yet
   const [payment, setPayment] = useState<PaymentRequest | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
+
+  // The list of gateways arrives with the catalog, after a direct visit to /checkout has already rendered
+  useEffect(() => {
+    if (gateways.length > 0 && paymentMethod !== 'cod' && !gateways.includes(paymentMethod)) setPaymentMethod(gateways[0]);
+  }, [gateways, paymentMethod]);
 
   useEffect(() => {
     if (user) {
@@ -201,6 +212,7 @@ export function CartCheckoutPage({
           })),
           couponCode: appliedCoupon?.code || '',
           paymentMethod,
+          ...(paymentMethod === 'cod' ? { advanceGateway } : {}),
           notes,
         }),
       });
@@ -210,7 +222,7 @@ export function CartCheckoutPage({
         return;
       }
 
-      setPayment({ order: data.order, razorpay: data.razorpay });
+      setPayment({ order: data.order, payment: data.payment });
       setPaymentOpen(true);
     } catch {
       setCheckoutError('Network error while placing order.');
@@ -346,7 +358,7 @@ export function CartCheckoutPage({
                       onClick={() => setPaymentOpen(true)}
                       className="rounded-lg bg-[#101419] px-4 py-2 font-bold text-[#FFC107] cursor-pointer"
                     >
-                      Pay {formatINR(payment.razorpay.amountInr)} Now
+                      Pay {formatINR(payment.payment.amountInr)} Now
                     </button>
                   </div>
                 )}
@@ -499,19 +511,30 @@ export function CartCheckoutPage({
                 <div className="rounded-xl border border-neutral-200 bg-white p-6 space-y-4">
                   <h2 className="text-base font-extrabold text-[#101419]">4. Payment Method</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('razorpay')}
-                      className={`rounded-xl border-2 p-4 text-left transition-colors cursor-pointer ${
-                        paymentMethod === 'razorpay' ? 'border-[#101419] bg-[#F5F6F8]' : 'border-neutral-200'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-extrabold text-[#101419]">Razorpay Online</span>
-                        <CreditCard className="h-4 w-4 text-[#FF8500]" />
-                      </div>
-                      <p className="mt-1 text-xs text-neutral-600">UPI, Credit/Debit Cards, NetBanking, Corporate Cards</p>
-                    </button>
+                    {gateways.map((g) => {
+                      const Icon = g === 'phonepe' ? Smartphone : CreditCard;
+                      return (
+                        <button
+                          key={g}
+                          type="button"
+                          aria-pressed={paymentMethod === g}
+                          onClick={() => setPaymentMethod(g)}
+                          className={`rounded-xl border-2 p-4 text-left transition-colors cursor-pointer ${
+                            paymentMethod === g ? 'border-[#101419] bg-[#F5F6F8]' : 'border-neutral-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-extrabold text-[#101419]">{GATEWAY_NAMES[g]}{g === 'razorpay' ? ' Online' : ''}</span>
+                            <Icon className="h-4 w-4 text-[#FF8500]" />
+                          </div>
+                          <p className="mt-1 text-xs text-neutral-600">
+                            {g === 'phonepe'
+                              ? 'Any UPI app or card, on the PhonePe payment page'
+                              : 'UPI, Credit/Debit Cards, NetBanking, Corporate Cards'}
+                          </p>
+                        </button>
+                      );
+                    })}
 
                     <button
                       type="button"
@@ -550,6 +573,26 @@ export function CartCheckoutPage({
                           <div className="font-mono text-base font-extrabold text-[#101419]">{formatINR(codBalanceInr)}</div>
                         </div>
                       </div>
+                      {gateways.length > 1 && (
+                        <div role="group" aria-label="Pay the advance with" className="flex flex-wrap items-center gap-2 pt-1">
+                          <span className="font-bold text-[#101419]">Pay the advance with</span>
+                          {gateways.map((g) => (
+                            <button
+                              key={g}
+                              type="button"
+                              aria-pressed={advanceGateway === g}
+                              onClick={() => setChosenAdvance(g)}
+                              className={`rounded-lg border px-4 py-2 font-bold cursor-pointer ${
+                                advanceGateway === g
+                                  ? 'border-[#101419] bg-[#101419] text-[#FFC107]'
+                                  : 'border-neutral-300 bg-white text-[#101419] hover:border-[#101419]'
+                              }`}
+                            >
+                              {GATEWAY_NAMES[g]}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -658,7 +701,7 @@ export function CartCheckoutPage({
                     ? 'Processing Order...'
                     : paymentMethod === 'cod'
                       ? `Pay 10% COD Advance (${formatINR(codAdvanceInr)}) & Place Order`
-                      : `Pay Securely via Razorpay (${formatINR(grandTotal)})`}
+                      : `Pay Securely via ${GATEWAY_NAMES[paymentMethod]} (${formatINR(grandTotal)})`}
                 </button>
               )}
 
