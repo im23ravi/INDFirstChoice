@@ -22,7 +22,7 @@ See `.env.example` for the full list. The ones that matter before going live:
 - `DELHIVERY_API_TOKEN`, `DELHIVERY_PICKUP_NAME`: optional. Without them the admin types in the AWB / LR number.
   With the token, live tracking is on too (`src/lib/delhivery-tracking.ts`): every 10 minutes the scans of shipped orders are read from Delhivery's parcel (B2C) tracking API. Freight (B2B) LR numbers use another Delhivery API and are not followed. An order moves to In Transit and Delivered by itself. A parcel on its way back never changes the order: the shop gets an email and decides.
 - `SMTP_*`: optional. Without them no order emails are sent.
-- `APP_TEST_MODE=true`: for trying the app out. Simulates payments. Never set it on a live site.
+- `APP_TEST_MODE=true`: for trying the app out. Simulates payments. A live site (`npm start`) ignores it.
 
 ## Setup & Database Commands
 
@@ -31,6 +31,14 @@ See `.env.example` for the full list. The ones that matter before going live:
 3. Run the checks: `npm run lint` (type check) and `npm test`
 4. Start development server on port 3000: `npm run dev`
 5. Production build: `npm run build` followed by `npm start`
+
+## Security
+
+- `src/middleware/security.ts` sets the security headers. The Content-Security-Policy lets scripts run only from this site, Razorpay and Google sign-in. A new outside script, such as an analytics tag, must be added there. It is off in `npm run dev`.
+- `src/middleware/rate-limit.ts` limits requests per visitor and route. After 10 wrong admin passcodes a visitor waits up to 15 minutes, and after 100 from all visitors together everyone does. The owner can still sign in with Google.
+- `src/lib/startup-check.ts` prints `SECURITY:` lines in the server log when a live site has a weak or missing setting. Read them after every deploy.
+- Exported CSV cells that Excel would run as a formula start with a `'` (`src/utils/csv.ts`). The product import removes it again.
+- Staff can't change their own email, and nobody can type the owner's email into a profile.
 
 ## Login with a Code on WhatsApp
 
