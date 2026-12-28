@@ -3,6 +3,7 @@ import { MessageCircle } from 'lucide-react';
 import type { Category, SiteSettings, ViewRoute } from '../types.ts';
 import { MachinzoLogo } from './MachinzoLogo.tsx';
 import { SocialLinks } from './SocialLinks.tsx';
+import { DEFAULT_WHATSAPP_NUMBER, telHref } from '../utils/contact.ts';
 
 interface FooterProps {
   categories: Category[];
@@ -35,7 +36,7 @@ export function Footer({ categories, settings, onNavigate }: FooterProps) {
     }
   };
 
-  const whatsappDigits = (settings.whatsappNumber || '919889377305').replace(/\D/g, '');
+  const whatsappDigits = (settings.whatsappNumber || DEFAULT_WHATSAPP_NUMBER).replace(/\D/g, '');
   const whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
     'Hello IND First Choice team, I need assistance with industrial machinery.',
   )}`;
@@ -85,7 +86,12 @@ export function Footer({ categories, settings, onNavigate }: FooterProps) {
               <div>Legal Entity: {settings.legalName}</div>
               <div>GSTIN: {settings.gstin}</div>
               <div>Hub: {settings.warehouseAddress}</div>
-              <div>Support: {settings.supportPhone} · {settings.supportEmail}</div>
+              <div>
+                Support:{' '}
+                <a href={telHref(settings.supportPhone)} className="hover:text-[#FFC107]">{settings.supportPhone}</a>
+                {' · '}
+                <a href={`mailto:${settings.supportEmail}`} className="hover:text-[#FFC107]">{settings.supportEmail}</a>
+              </div>
             </div>
             <div className="pt-2 space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wide text-neutral-400">Follow Us</h4>

@@ -5,6 +5,7 @@ import { formatINR } from '../utils/format.ts';
 import { revealOnScroll } from '../utils/motion.ts';
 import { optionalAuthFetch } from '../lib/firebase.ts';
 import { SocialLinks } from '../components/SocialLinks.tsx';
+import { telHref } from '../utils/contact.ts';
 
 export function AllCategoriesPage({
   categories,
@@ -298,8 +299,8 @@ export function SupportPage({ settings }: { settings: SiteSettings }) {
               Need spare parts compatibility checks, GST invoice corrections, or Delhivery freight status? Raise a ticket and our support desk responds promptly.
             </p>
             <div className="space-y-1.5 font-mono text-xs text-neutral-300 pt-2 border-t border-neutral-800">
-              <div>Email: {settings.supportEmail}</div>
-              <div>Phone: {settings.supportPhone}</div>
+              <div>Email: <a href={`mailto:${settings.supportEmail}`} className="hover:text-[#FFC107]">{settings.supportEmail}</a></div>
+              <div>Phone: <a href={telHref(settings.supportPhone)} className="hover:text-[#FFC107]">{settings.supportPhone}</a></div>
               <div>Hub: {settings.warehouseAddress}</div>
             </div>
             <div className="pt-3 border-t border-neutral-800 space-y-2">
