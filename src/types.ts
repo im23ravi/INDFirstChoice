@@ -168,6 +168,8 @@ export interface Order {
   paymentStatus: string;
   invoiceNumber?: string;
   invoiceDate?: string | null;
+  creditNoteNumber?: string;
+  creditNoteDate?: string | null;
   refundAmountInr?: number;
   refundReference?: string;
   paymentGateway?: string;

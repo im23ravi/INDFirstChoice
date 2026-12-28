@@ -39,6 +39,13 @@ Both are in the admin panel under **Backup & 2-Step Login**.
 - **2-step login** (`src/lib/two-factor.ts`): authenticator app codes (TOTP), one entry per person, checked for every way of signing in. The passcode and the owner's Google account share the owner's entry. It is off until the person sets it up.
 - Lost phone: use a recovery code, or for staff ask a full admin to reset it. If the owner has lost the codes too, restart once with `ADMIN_2FA_RESET=true`.
 
+## GST Credit Notes
+
+- An invoiced order that is undone gets a credit note for the full invoice, numbered `CN/26-27/00001` in its own series per financial year. It is made when returned goods are received and when an invoiced order is cancelled. **Issue Credit Note** in the admin panel covers goods that never came back and orders from before this feature.
+- Once it is issued, the order's status can't be changed and the order can't be reopened, because its invoice no longer stands.
+- Staff open it from Orders, Returns & Refunds, or Invoices. Customers download it from My Orders. The sales report CSV lists its number, date and amount.
+- Existing databases need the `credit_note_number` and `credit_note_date` columns on `orders` (`npx drizzle-kit push`) before the server starts.
+
 ## Testing Checklist
 
 1. **Storefront & Catalog**: Browse categories from the yellow **All Categories** mega menu, test live search autocomplete, filter by brand/capacity/motor power/price, and compare up to 4 products side-by-side.

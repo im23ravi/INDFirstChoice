@@ -136,7 +136,7 @@ function gatewayLabel(mode: PaymentMode, all: { paymentMode: PaymentMode; testMo
 }
 
 interface AdminPageProps {
-  onOpenDoc: (type: 'invoice' | 'packing_slip' | 'shipping_label' | 'quotation' | 'challan', order?: Order, quotation?: Quotation) => void;
+  onOpenDoc: (type: 'invoice' | 'credit_note' | 'packing_slip' | 'shipping_label' | 'quotation' | 'challan', order?: Order, quotation?: Quotation) => void;
   onRefreshStorefront: () => void;
   onSignInGoogle: () => Promise<boolean>;
   onViewStore: () => void;
@@ -879,6 +879,27 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
     if (ok) onRefreshStorefront();
   };
 
+  /** Opens the credit note, or issues it when an invoiced order was undone without one. */
+  const creditNoteButton = (ord: Order) => {
+    if (ord.creditNoteNumber) {
+      return (
+        <button type="button" onClick={() => onOpenDoc('credit_note', ord)} className="rounded-lg border border-neutral-300 px-3 py-1.5 font-bold cursor-pointer">
+          Credit Note {ord.creditNoteNumber}
+        </button>
+      );
+    }
+    if (!ord.invoiceNumber || !['cancelled', 'returned'].includes(ord.orderStatus)) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => runAction(`/api/admin/orders/${ord.id}/credit-note`, 'POST', {}, 'GST credit note issued.')}
+        className="rounded-lg border border-red-600 px-3 py-1.5 font-bold text-red-700 cursor-pointer"
+      >
+        Issue Credit Note
+      </button>
+    );
+  };
+
   const openDispatch = (ord: Order) => {
     setDispatchOrder(ord);
     setDispatchCourier(ord.courierPartner);
@@ -1023,7 +1044,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
         { id: 'shipments', label: 'Shipments', icon: Truck },
         { id: 'payments', label: 'Payments', icon: CreditCard },
         { id: 'returns', label: 'Returns & Refunds', icon: RotateCcw },
-        { id: 'invoices', label: 'Invoices & Challans', icon: FileText },
+        { id: 'invoices', label: 'Invoices & Credit Notes', icon: FileText },
       ],
     },
     {
@@ -3322,7 +3343,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                     <select
                       aria-label={`Status of ${ord.orderNumber}`}
                       value={ord.orderStatus}
-                      disabled={ord.orderStatus === 'cancelled'}
+                      disabled={ord.orderStatus === 'cancelled' || Boolean(ord.creditNoteNumber)}
                       onChange={(e) => {
                         if (e.target.value === 'cancelled') {
                           setCancelReason('');
@@ -3337,6 +3358,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                     </select>
 
                     {ord.orderStatus === 'cancelled' &&
+                      !ord.creditNoteNumber &&
                       (ord.paymentStatus === 'refund_pending' || (ord.paymentStatus === 'failed' && !ord.razorpayOrderId)) && (
                         <button
                           type="button"
@@ -3377,6 +3399,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                     <button type="button" onClick={() => onOpenDoc('invoice', ord)} className="rounded-lg border border-neutral-300 px-3 py-1.5 font-bold cursor-pointer">
                       GST Invoice
                     </button>
+                    {creditNoteButton(ord)}
                     <button type="button" onClick={() => onOpenDoc('challan', ord)} className="rounded-lg border border-neutral-300 px-3 py-1.5 font-bold cursor-pointer">
                       Delivery Challan
                     </button>
@@ -5608,6 +5631,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                         )}
                         {ord.stockState === 'restocked' && <span className="font-bold text-emerald-700">Added to stock</span>}
                         {ord.stockState === 'damaged' && <span className="font-bold text-red-700">Damaged, not in stock</span>}
+                        {creditNoteButton(ord)}
                         {['refund_pending', 'refund_processing'].includes(ord.paymentStatus) && (
                           <button
                             type="button"
@@ -5634,7 +5658,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
           {data && section === 'invoices' && (
             <div className="space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xl font-extrabold text-[#101419]">Invoices &amp; Delivery Challans</h2>
+                <h2 className="text-xl font-extrabold text-[#101419]">Invoices, Credit Notes &amp; Delivery Challans</h2>
                 <button type="button" onClick={() => selectSection('manual_orders')} className="rounded-lg bg-[#FFC107] px-3.5 py-2 font-extrabold text-[#101419] cursor-pointer">
                   + New Manual Order &amp; Challan
                 </button>
@@ -5668,6 +5692,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                           <button type="button" onClick={() => onOpenDoc('invoice', ord)} className="rounded-lg border border-neutral-300 px-3 py-1.5 font-bold cursor-pointer">
                             GST Invoice
                           </button>
+                          {creditNoteButton(ord)}
                           <button type="button" onClick={() => onOpenDoc('challan', ord)} className="rounded-lg bg-[#101419] px-3 py-1.5 font-bold text-[#FFC107] cursor-pointer">
                             Delivery Challan
                           </button>
@@ -5884,6 +5909,12 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
               {cancelTarget.customerName} · {formatINR(cancelTarget.totalInr)}. The items go back to stock, any money received is
               listed for refund, and the customer gets an email if email is set up.
             </p>
+            {cancelTarget.invoiceNumber && (
+              <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-[#101419]">
+                Tax invoice {cancelTarget.invoiceNumber} is already issued, so a GST credit note is made with this cancellation. The order
+                can&apos;t be reopened after that.
+              </p>
+            )}
             <label className="block font-bold text-neutral-700">
               Reason (the customer can see it)
               <input

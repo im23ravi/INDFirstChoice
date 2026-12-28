@@ -224,6 +224,8 @@ export const orders = pgTable('orders', {
   stockState: text('stock_state').notNull().default('reserved'), // none | reserved | released | shipped | restocked | damaged
   invoiceNumber: text('invoice_number').notNull().default(''), // assigned once, in sequence, at dispatch or on request
   invoiceDate: timestamp('invoice_date'),
+  creditNoteNumber: text('credit_note_number').notNull().default(''), // cancels the whole invoice after a return or cancellation
+  creditNoteDate: timestamp('credit_note_date'),
   refundAmountInr: integer('refund_amount_inr').notNull().default(0),
   refundReference: text('refund_reference').notNull().default(''),
   orderStatus: text('order_status').notNull().default('new'), // new | confirmed | packing | ready_to_dispatch | shipped | in_transit | delivered | cancelled | return_requested | returned
@@ -335,7 +337,7 @@ export const siteSettings = pgTable('site_settings', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
-// Gap-free sequences (GST invoice and delivery challan numbers), incremented inside the owning transaction.
+// Gap-free sequences (GST invoice, credit note and delivery challan numbers), incremented inside the owning transaction.
 export const counters = pgTable('counters', {
   key: text('key').primaryKey(),
   value: integer('value').notNull().default(0),
