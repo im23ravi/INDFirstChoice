@@ -83,4 +83,29 @@
   .print-only {
     display: block !important;
   }
+
+  /* An open document prints alone: without the page behind it, and over as many sheets as it needs */
+  body:has(#machinzo-printable-doc) *:not(:has(#machinzo-printable-doc), #machinzo-printable-doc, #machinzo-printable-doc *) {
+    display: none !important;
+  }
+  body *:has(#machinzo-printable-doc) {
+    display: block !important;
+    position: static !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+  }
+  #machinzo-printable-doc {
+    max-height: none !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
 }
