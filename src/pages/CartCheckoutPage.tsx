@@ -22,6 +22,7 @@ import { optionalAuthFetch } from '../lib/firebase.ts';
 import { GATEWAY_NAMES, type PaymentRequest } from '../lib/checkout.ts';
 import type { PaymentGateway } from '../lib/gateways.ts';
 import { PaymentModal } from '../components/PaymentModal.tsx';
+import type { DeliveryPin } from '../utils/delivery.ts';
 import { StateSelect } from '../components/StateSelect.tsx';
 
 interface CartCheckoutPageProps {
@@ -30,6 +31,7 @@ interface CartCheckoutPageProps {
   user: UserProfile | null;
   settings: SiteSettings;
   gateways: PaymentGateway[];
+  deliveryPin: DeliveryPin | null;
   onUpdateQty: (sku: string, qty: number) => void;
   onRemoveItem: (sku: string) => void;
   onClearCart: () => void;
@@ -44,6 +46,7 @@ export function CartCheckoutPage({
   user,
   settings,
   gateways,
+  deliveryPin,
   onUpdateQty,
   onRemoveItem,
   onClearCart,
@@ -69,7 +72,7 @@ export function CartCheckoutPage({
   const [shipLine1, setShipLine1] = useState(defaultAddr?.line1 || '');
   const [shipCity, setShipCity] = useState(defaultAddr?.city || '');
   const [shipState, setShipState] = useState(canonicalState(defaultAddr?.state || '') || '');
-  const [shipPin, setShipPin] = useState(defaultAddr?.pincode || '');
+  const [shipPin, setShipPin] = useState(defaultAddr ? defaultAddr.pincode : deliveryPin?.pincode || '');
   const [sameBilling, setSameBilling] = useState(true);
   const [billLine1, setBillLine1] = useState('');
   const [billCity, setBillCity] = useState('');

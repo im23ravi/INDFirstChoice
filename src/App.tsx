@@ -26,6 +26,7 @@ import type {
   UserProfile,
   ViewRoute,
 } from './types.ts';
+import type { DeliveryPin } from './utils/delivery.ts';
 import { formatINR, unitPrice } from './utils/format.ts';
 import { flyToCart } from './utils/motion.ts';
 import { applyDynamicSeo } from './utils/seo.ts';
@@ -320,6 +321,15 @@ export default function App() {
       }
     })();
   }, []);
+
+  const [deliveryPin, setDeliveryPin] = useState<DeliveryPin | null>(() => loadLocal('ifc_delivery_pin', null));
+  useEffect(() => {
+    try {
+      if (deliveryPin) localStorage.setItem('ifc_delivery_pin', JSON.stringify(deliveryPin));
+    } catch {
+      // ignore
+    }
+  }, [deliveryPin]);
 
   useEffect(() => {
     try {
@@ -760,6 +770,8 @@ export default function App() {
           settings={settings}
           activeCategorySlug={route.name === 'catalog' ? route.categorySlug : undefined}
           onNavigate={navigate}
+          deliveryPin={deliveryPin}
+          onDeliveryPinChange={setDeliveryPin}
           onOpenCartDrawer={() => setCartDrawerOpen(true)}
           onSignIn={handleOpenSignIn}
         />
@@ -820,6 +832,8 @@ export default function App() {
             categories={categories}
             reviews={reviews}
             settings={settings}
+            deliveryPin={deliveryPin}
+            onDeliveryPinChange={setDeliveryPin}
             isWishlisted={wishlistIds.includes(activeProduct.id)}
             compareIds={compareIds}
             onNavigate={navigate}
@@ -838,6 +852,7 @@ export default function App() {
             user={user}
             settings={settings}
             gateways={gateways}
+            deliveryPin={deliveryPin}
             onUpdateQty={updateCartQty}
             onRemoveItem={removeFromCart}
             onClearCart={() => setCart([])}
