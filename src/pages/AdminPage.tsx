@@ -138,7 +138,7 @@ function gatewayLabel(mode: PaymentMode, all: { paymentMode: PaymentMode; testMo
 interface AdminPageProps {
   onOpenDoc: (type: 'invoice' | 'credit_note' | 'packing_slip' | 'shipping_label' | 'quotation' | 'challan', order?: Order, quotation?: Quotation) => void;
   onRefreshStorefront: () => void;
-  onSignInGoogle: () => Promise<boolean>;
+  onSignInGoogle: () => Promise<string | null>;
   onViewStore: () => void;
   onSignOut: () => void;
 }
@@ -228,6 +228,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
   const [passcodeInput, setPasscodeInput] = useState('');
   const [codeInput, setCodeInput] = useState('');
   const [authError, setAuthError] = useState('');
+  const [googleError, setGoogleError] = useState('');
   const [section, setSection] = useState<AdminSection>('overview');
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     daily: true,
@@ -637,15 +638,16 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
               <button
                 type="button"
                 onClick={async () => {
-                  const ok = await onSignInGoogle();
-                  if (ok) {
-                    setTimeout(checkAdminAccess, 400);
-                  }
+                  setGoogleError('');
+                  const error = await onSignInGoogle();
+                  if (error) setGoogleError(error);
+                  else setTimeout(checkAdminAccess, 400);
                 }}
                 className="w-full rounded-lg bg-[#101419] py-2.5 text-xs font-bold text-white cursor-pointer"
               >
                 Sign In with Google
               </button>
+              {googleError && <p role="alert" className="text-xs font-semibold text-red-600 break-words">{googleError}</p>}
               <button type="button" onClick={onViewStore} className="pt-1 text-xs font-semibold underline underline-offset-2 cursor-pointer">
                 Back to store
               </button>
