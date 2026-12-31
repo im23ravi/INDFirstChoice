@@ -129,7 +129,11 @@ import { normalizeIndianPhone } from './src/lib/phone.ts';
 import { loginChannel, recentDeliveries } from './src/lib/login-code.ts';
 import { whatsappSettings } from './src/lib/whatsapp.ts';
 import { loginCodeRoutes } from './src/routes/login-code.ts';
+import { PasscodeGuard, rateLimit } from './src/middleware/rate-limit.ts';
 import { sameOrigin } from './src/middleware/same-origin.ts';
+import { apiNotFound, handleError, noStore, securityHeaders } from './src/middleware/security.ts';
+import { liveSiteProblems } from './src/lib/startup-check.ts';
+import { csvCell, plainCell } from './src/utils/csv.ts';
 import { encodeOrderMetaNotes } from './src/utils/challan.ts';
 import { DEFAULT_SUPPORT_EMAIL, DEFAULT_SUPPORT_PHONE, DEFAULT_WHATSAPP_NUMBER } from './src/utils/contact.ts';
 
@@ -150,27 +154,6 @@ function sendError(res: Response, err: unknown, fallback: string) {
   }
   console.error(fallback, err);
   res.status(500).json({ error: fallback });
-}
-
-// Sliding-window in-memory rate limiter for sensitive endpoints
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-function rateLimit(maxRequests: number, windowMs: number) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const key = `${req.ip || 'ip'}:${req.path}`;
-    const now = Date.now();
-    const bucket = rateBuckets.get(key);
-    if (!bucket || now > bucket.resetAt) {
-      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
-      next();
-      return;
-    }
-    if (bucket.count >= maxRequests) {
-      res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
-      return;
-    }
-    bucket.count += 1;
-    next();
-  };
 }
 
 function hashPasscode(passcode: string, salt?: string): { hash: string; salt: string } {
@@ -300,11 +283,12 @@ const orderCreateSchema = z.object({
     .array(
       z.object({
         productId: z.number().int().positive(),
-        variantId: z.string().optional().default(''),
+        variantId: z.string().max(60).optional().default(''),
         qty: z.number().int().min(1).max(500),
       }),
     )
-    .min(1),
+    .min(1)
+    .max(100, 'An order can have at most 100 different products.'),
   couponCode: z.string().max(40).optional().default(''),
   paymentMethod: z.enum(['razorpay', 'phonepe', 'cod']),
   advanceGateway: z.enum(['razorpay', 'phonepe']).optional(), // takes the COD advance
@@ -333,12 +317,9 @@ async function startServer() {
   // How many proxies stand in front of the server. Wrong, and every visitor shares one address in the rate limits.
   app.set('trust proxy', Number(process.env['TRUST_PROXY_HOPS'] || 1));
 
-  // Security headers
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    next();
-  });
+  app.disable('x-powered-by');
+  app.use(securityHeaders(SERVE_BUILT_SITE));
+  app.use(['/api/admin', '/api/account', '/api/auth', '/api/orders', '/api/payments'], noStore);
 
   // Razorpay webhook requires raw body for HMAC verification
   app.post('/api/webhooks/razorpay', express.raw({ type: 'application/json', limit: '512kb' }), async (req, res) => {
@@ -536,7 +517,7 @@ async function startServer() {
   });
 
   // ==================== PUBLIC CATALOG & STOREFRONT ====================
-  app.get('/api/bootstrap', async (_req, res) => {
+  app.get('/api/bootstrap', rateLimit(300, 60_000), async (_req, res) => {
     try {
       await ensureSeeded();
       const [allCategories, allBrands, allProducts, allBanners, allCms, allReviews, config] = await Promise.all([
@@ -570,7 +551,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/search', async (req, res) => {
+  app.get('/api/search', rateLimit(240, 60_000), async (req, res) => {
     try {
       await ensureSeeded();
       const q = String(req.query['q'] || '').trim();
@@ -610,7 +591,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/logistics/serviceability', async (req, res) => {
+  app.get('/api/logistics/serviceability', rateLimit(60, 60_000), async (req, res) => {
     try {
       const pin = String(req.query['pin'] || '');
       const weightKg = Number(req.query['weightKg'] || 15);
@@ -626,7 +607,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/coupons/validate', async (req, res) => {
+  app.post('/api/coupons/validate', rateLimit(30, 60_000), async (req, res) => {
     try {
       const code = String(req.body?.code || '').trim().toUpperCase();
       const subtotalInr = Number(req.body?.subtotalInr || 0);
@@ -919,7 +900,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/orders/track/:orderNumber', async (req, res) => {
+  app.get('/api/orders/track/:orderNumber', rateLimit(30, 60_000), async (req, res) => {
     try {
       const ordNum = String(req.params['orderNumber'] || '').trim().toUpperCase();
       if (!ordNum) {
@@ -1030,6 +1011,13 @@ async function startServer() {
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid review input' });
+        return;
+      }
+      const [product] = Number.isInteger(productId)
+        ? await db.select({ id: products.id }).from(products).where(and(eq(products.id, productId), eq(products.isActive, true))).limit(1)
+        : [];
+      if (!product) {
+        res.status(404).json({ error: 'Product not found.' });
         return;
       }
       const created = await db
@@ -1221,6 +1209,12 @@ async function startServer() {
           emailToUpdate = emailCheck.data.toLowerCase();
         }
       }
+      // The admin panel tells people apart by email: the owner is protected by it and the activity log shows it.
+      if (req.authCtx!.twoFactorSubject) emailToUpdate = undefined;
+      else if (emailToUpdate && isOwnerEmail(emailToUpdate) && emailToUpdate !== req.authCtx!.verifiedEmail) {
+        res.status(400).json({ error: 'This Email ID cannot be used here. Please enter your own.' });
+        return;
+      }
 
       // Keep login mobile number locked for phone-OTP sessions
       const isPhoneLogin = req.authCtx!.authMethod === 'phone_otp';
@@ -1369,11 +1363,24 @@ async function startServer() {
     res.json({ token, role: 'admin', twoFactorRequired: Boolean(enabledAt) });
   };
 
-  app.post('/api/admin/login', rateLimit(15, 60_000), async (req, res) => {
+  const passcodeGuard = new PasscodeGuard();
+  const wrongPasscode = async (req: Request, res: Response) => {
+    if (passcodeGuard.isLocked(req.ip)) await logAudit('unknown', 'ADMIN_LOGIN_BLOCKED', 'auth', '', `Too many wrong passcodes from ${req.ip}`);
+    res.status(401).json({ error: 'Invalid admin passcode.' });
+  };
+
+  app.post('/api/admin/login', async (req, res) => {
     try {
       const passcode = String(req.body?.passcode || '');
       if (!passcode) {
         res.status(400).json({ error: 'Passcode is required.' });
+        return;
+      }
+      const waitMinutes = passcodeGuard.attempt(req.ip);
+      if (waitMinutes > 0) {
+        res.status(429).json({
+          error: `Too many wrong passcodes. Please try again in ${waitMinutes} minute${waitMinutes === 1 ? '' : 's'}, or sign in with Google.`,
+        });
         return;
       }
       const envPasscode = (process.env['ADMIN_PASSCODE'] || '').trim();
@@ -1381,9 +1388,10 @@ async function startServer() {
         const a = Buffer.from(passcode);
         const b = Buffer.from(envPasscode);
         if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-          res.status(401).json({ error: 'Invalid admin passcode.' });
+          await wrongPasscode(req, res);
           return;
         }
+        passcodeGuard.succeeded(req.ip);
         await sendAdminSession(res);
         return;
       }
@@ -1396,9 +1404,10 @@ async function startServer() {
         return;
       }
       if (!verifyScrypt(passcode, storedHash, storedSalt)) {
-        res.status(401).json({ error: 'Invalid admin passcode.' });
+        await wrongPasscode(req, res);
         return;
       }
+      passcodeGuard.succeeded(req.ip);
       await sendAdminSession(res);
     } catch (err) {
       console.error('Admin login error:', err);
@@ -1975,7 +1984,7 @@ async function startServer() {
 
       for (let idx = 0; idx < rows.slice(1).length; idx++) {
         const r = rows[idx + 1];
-        const rec = Object.fromEntries(headers.map((h, i) => [h, (r[i] || '').trim()]));
+        const rec = Object.fromEntries(headers.map((h, i) => [h, plainCell((r[i] || '').trim())]));
         const sku = (rec['sku'] || '').toUpperCase();
         const name = rec['name'] || '';
         if (!sku || !name) {
@@ -3410,8 +3419,7 @@ async function startServer() {
         res.status(404).json({ error: 'User not found.' });
         return;
       }
-      const ownerEmail = (process.env['ADMIN_EMAIL'] || 'ravi02552@gmail.com').toLowerCase();
-      if (existingRows[0].email && existingRows[0].email.toLowerCase() === ownerEmail && role !== 'admin') {
+      if (isOwnerEmail(existingRows[0].email) && role !== 'admin') {
         res.status(400).json({ error: 'Primary owner account must remain Admin.' });
         return;
       }
@@ -3453,8 +3461,7 @@ async function startServer() {
         return;
       }
       const target = existingRows[0];
-      const ownerEmail = (process.env['ADMIN_EMAIL'] || 'ravi02552@gmail.com').toLowerCase();
-      if (target.email && target.email.toLowerCase() === ownerEmail) {
+      if (isOwnerEmail(target.email)) {
         res.status(400).json({ error: 'Primary owner account cannot be deleted.' });
         return;
       }
@@ -3535,10 +3542,6 @@ async function startServer() {
   app.get('/api/admin/reports/export', requireAdmin, async (req: AuthRequest, res) => {
     try {
       const kind = String(req.query['type'] || 'sales');
-      const csvCell = (val: unknown): string => {
-        const s = String(val ?? '');
-        return `"${s.replace(/"/g, '""')}"`;
-      };
       if (kind === 'products') {
         const [rows, allCats, allBrands] = await Promise.all([
           db.select().from(products).orderBy(products.id),
@@ -3701,6 +3704,8 @@ async function startServer() {
       res.status(500).json({ error: 'Unable to auto-fill SEO metadata.' });
     }
   });
+
+  app.use('/api', apiNotFound);
 
   // ==================== VITE / STATIC SERVING ====================
   const injectSeoHtml = async (rawHtml: string, req: Request): Promise<string> => {
@@ -3935,25 +3940,26 @@ async function startServer() {
       .filter(Boolean)
       .join('\n    ');
 
+    // Functions, because a $ in a replacement text has a special meaning, and the address can contain one
     let htmlOut = rawHtml
-      .replace(/<title>[\s\S]*?<\/title>/, `<title>${safeTitle}</title>`)
-      .replace(/<meta\s+name="description"[\s\S]*?\/>/, `<meta name="description" content="${safeDesc}" />`)
-      .replace(/<meta\s+name="robots"[\s\S]*?\/>/, `<meta name="robots" content="${robots}" />`)
-      .replace(/<meta\s+property="og:type"\s+content="[^"]*"\s*\/>/, `<meta property="og:type" content="${ogType}" />`)
-      .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/>/, `<meta property="og:title" content="${safeTitle}" />`)
-      .replace(/<meta\s+property="og:description"[\s\S]*?\/>/, `<meta property="og:description" content="${safeDesc}" />`)
-      .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/>/, `<meta property="og:image" content="${safeImage}" />`)
-      .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/>/, `<meta name="twitter:title" content="${safeTitle}" />`)
-      .replace(/<meta\s+name="twitter:description"[\s\S]*?\/>/, `<meta name="twitter:description" content="${safeDesc}" />`)
-      .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/>/, `<meta name="twitter:image" content="${safeImage}" />`)
-      .replace('"/assets/logos/ind-first-choice-logo-header.jpg"', `"${escapeXml(base)}/assets/logos/ind-first-choice-logo-header.jpg"`)
-      .replace('"/catalog?q={search_term_string}"', `"${escapeXml(base)}/catalog?q={search_term_string}"`)
-      .replace('</head>', `  ${extraHeadTags}\n  </head>`);
+      .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${safeTitle}</title>`)
+      .replace(/<meta\s+name="description"[\s\S]*?\/>/, () => `<meta name="description" content="${safeDesc}" />`)
+      .replace(/<meta\s+name="robots"[\s\S]*?\/>/, () => `<meta name="robots" content="${robots}" />`)
+      .replace(/<meta\s+property="og:type"\s+content="[^"]*"\s*\/>/, () => `<meta property="og:type" content="${ogType}" />`)
+      .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/>/, () => `<meta property="og:title" content="${safeTitle}" />`)
+      .replace(/<meta\s+property="og:description"[\s\S]*?\/>/, () => `<meta property="og:description" content="${safeDesc}" />`)
+      .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/>/, () => `<meta property="og:image" content="${safeImage}" />`)
+      .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/>/, () => `<meta name="twitter:title" content="${safeTitle}" />`)
+      .replace(/<meta\s+name="twitter:description"[\s\S]*?\/>/, () => `<meta name="twitter:description" content="${safeDesc}" />`)
+      .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/>/, () => `<meta name="twitter:image" content="${safeImage}" />`)
+      .replace('"/assets/logos/ind-first-choice-logo-header.jpg"', () => `"${escapeXml(base)}/assets/logos/ind-first-choice-logo-header.jpg"`)
+      .replace('"/catalog?q={search_term_string}"', () => `"${escapeXml(base)}/catalog?q={search_term_string}"`)
+      .replace('</head>', () => `  ${extraHeadTags}\n  </head>`);
 
     if (keywords) {
       htmlOut = htmlOut.replace(
         /<meta\s+name="keywords"[\s\S]*?\/>/,
-        `<meta name="keywords" content="${escapeXml(keywords)}" />`,
+        () => `<meta name="keywords" content="${escapeXml(keywords)}" />`,
       );
     }
     return htmlOut;
@@ -3981,6 +3987,10 @@ async function startServer() {
       }
     });
   }
+
+  app.use(handleError);
+
+  for (const problem of liveSiteProblems()) console.warn(`SECURITY: ${problem}`);
 
   if (process.env['ADMIN_2FA_RESET'] === 'true') {
     const removed = await resetTwoFactor(OWNER_SUBJECT);
