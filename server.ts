@@ -33,6 +33,7 @@ import { prepareForAds } from './src/db/ads-ready.ts';
 import { replaceStorePolicies } from './src/db/store-policies.ts';
 import { replaceCodWithAdvance } from './src/db/advance-booking.ts';
 import { applyCatalogSheet } from './src/db/catalog-sheet.ts';
+import { addMissingPhotos } from './src/db/missing-photos.ts';
 import { importMachinewalahCatalog, removeOldProducts } from './src/db/machinewalah-import.ts';
 import {
   createAdminSessionToken,
@@ -4213,6 +4214,7 @@ async function startServer() {
     await replaceStorePolicies();
     await replaceCodWithAdvance();
     await applyCatalogSheet();
+    await addMissingPhotos();
   } catch (err) {
     console.error('Catalog setup failed:', err);
   }
