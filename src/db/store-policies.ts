@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { DEFAULT_SUPPORT_EMAIL, DEFAULT_SUPPORT_PHONE } from '../utils/contact.ts';
 import { RETURN_NOTE } from '../utils/page-text.ts';
+import { backupIfDue } from '../lib/backup.ts';
 import { db } from './index.ts';
 import { cmsPages, products, siteSettings } from './schema.ts';
 
@@ -360,13 +361,15 @@ const CONTACT_MARKS = [
 /**
  * Replaces the policies of a store set up earlier and adds the missing ones, as the owner asked.
  *
- * Runs once per database, so what the admin writes afterwards is kept. A backup is made before it at startup.
+ * Runs once per database, so what the admin writes afterwards is kept. It makes its own backup first, because the
+ * one at startup is skipped when the last is a few hours old. Without a backup nothing is replaced.
  */
 export async function replaceStorePolicies(): Promise<void> {
-  await db.transaction(async (tx) => {
-    const done = await tx.select().from(siteSettings).where(eq(siteSettings.key, KEY)).limit(1);
-    if (done.length > 0) return;
+  const done = await db.select().from(siteSettings).where(eq(siteSettings.key, KEY)).limit(1);
+  if (done.length > 0) return;
+  await backupIfDue(60_000);
 
+  await db.transaction(async (tx) => {
     for (const { slug, ...page } of STORE_POLICIES) {
       await tx
         .insert(cmsPages)
