@@ -673,7 +673,7 @@ export default function App() {
           modelNumber: product.modelNumber,
           name: product.name,
           slug: product.slug,
-          imageUrl: product.images[0] || '/src/assets/images/cat_power_tools_1797526951614.jpg',
+          imageUrl: product.images[0] || '/assets/og-ind-first-choice.jpg',
           unitPriceInr,
           mrpInr: product.mrpInr + (variant?.priceDeltaInr ?? 0),
           gstRate: product.gstRate,

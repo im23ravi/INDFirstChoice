@@ -683,7 +683,7 @@ export function CatalogPage({
                   </tr>
                   <tr>
                     <td className="p-3 font-semibold text-neutral-500">Weight</td>
-                    {compareProducts.map((p) => <td key={p.id} className="font-mono">{p.weightKg} kg</td>)}
+                    {compareProducts.map((p) => <td key={p.id} className="font-mono">{p.weightKg > 0 ? `${p.weightKg} kg` : '-'}</td>)}
                   </tr>
                 </tbody>
               </table>
