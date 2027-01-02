@@ -82,6 +82,15 @@ Both are in the admin panel under **Backup & 2-Step Login**.
 - Checkout forms and the admin panel are deliberately not animated.
 - Everything switches off when the visitor's device asks for reduced motion (on Windows: Settings > Accessibility > Visual effects > Animation effects).
 
+## Laptop Version
+
+`laptop/release.sh <number>` builds the version that runs on the owner's Windows laptop without installing anything: it has its own `node.exe` and keeps its database (PGlite) in a `data` folder. Run `npm install` first, and use a number one higher than the last release (20 was delivered on 2 January 2027).
+
+- Result: `build/laptop-v<number>/`. On the laptop, the parts go into the `setup` folder and `Machinzo Start.bat` next to it. Opening the start file installs the new version and keeps `data`, `backups`, `keys.txt` and `session.key`.
+- A change to `src/db/schema.ts` also needs an `ALTER TABLE ... IF NOT EXISTS` or `CREATE TABLE IF NOT EXISTS` in `laptop/db.ts`, or older laptop data stops working.
+- A new key needs its name in `laptop/app/keys.mjs` and a line in `laptop/app/keys-template.txt`.
+- It always runs in test mode: it is for trying the shop on one computer, not for the live site.
+
 ## Testing Checklist
 
 1. **Storefront & Catalog**: Browse categories from the yellow **All Categories** mega menu, test live search autocomplete, filter by brand/capacity/motor power/price, and compare up to 4 products side-by-side.
