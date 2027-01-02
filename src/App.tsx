@@ -30,6 +30,18 @@ import type { DeliveryPin } from './utils/delivery.ts';
 import { formatINR, unitPrice } from './utils/format.ts';
 import { flyToCart } from './utils/motion.ts';
 import { applyDynamicSeo } from './utils/seo.ts';
+import { hasAdTags, itemSku } from './utils/ads.ts';
+import {
+  adChoice,
+  chooseAds,
+  setUpTracking,
+  trackAddToCart,
+  trackCheckout,
+  trackContactClicks,
+  trackPurchase,
+  type AdChoice,
+} from './utils/tracking.ts';
+import { AdConsentBanner } from './components/AdConsentBanner.tsx';
 import { Header } from './components/Header.tsx';
 import { Footer } from './components/Footer.tsx';
 import { DocumentModal } from './components/DocumentModal.tsx';
@@ -212,6 +224,8 @@ export default function App() {
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
   const [gateways, setGateways] = useState<PaymentGateway[]>([]);
   const [loginChannel, setLoginChannel] = useState<LoginChannel>('whatsapp');
+  const [adTracking, setAdTracking] = useState(false);
+  const [adConsent, setAdConsent] = useState<AdChoice | null>(() => adChoice());
 
   const [user, setUser] = useState<UserProfile | null>(null);
   const [cart, setCart] = useState<CartItem[]>(() => loadLocal<CartItem[]>('machinzo_cart', []));
@@ -248,6 +262,9 @@ export default function App() {
       setCmsPages(data.cmsPages || []);
       setReviews(data.reviews || []);
       if (data.settings) setSettings(data.settings);
+      setAdTracking(Boolean(data.adTracking));
+      // Before the pages are drawn, so that the first product view is already counted
+      if (data.settings) setUpTracking(data.settings, Boolean(data.adTracking) && !window.location.pathname.startsWith('/admin'));
       setGateways(data.paymentGateways || []);
       if (data.loginChannel) setLoginChannel(data.loginChannel);
       setLoadError('');
@@ -544,7 +561,24 @@ export default function App() {
     });
   }, [route, products, categories, brands, cmsPages, settings]);
 
+  const asksForAds = adTracking && hasAdTags(settings);
+  const inAdmin = route.name === 'admin';
+  useEffect(() => {
+    setUpTracking(settings, adTracking && !inAdmin);
+  }, [settings, adTracking, inAdmin]);
+  useEffect(() => trackContactClicks(), []);
+  useEffect(() => {
+    if (!loading && route.name === 'checkout' && cart.length > 0) trackCheckout(cart);
+    // once per visit to the checkout page, not for every change of the cart
+  }, [route.name, loading]);
+
+  const handleAdChoice = (choice: AdChoice) => {
+    setAdConsent(choice);
+    chooseAds(choice);
+  };
+
   const navigate = (nextRoute: ViewRoute) => {
+    if (nextRoute.name === 'order-confirmation') trackPurchase(nextRoute.order);
     pageVisit.current += 1;
     setRoute(nextRoute);
     const targetPath = routeToPath(nextRoute);
@@ -627,7 +661,7 @@ export default function App() {
       navigate({ name: 'product', slug: product.slug });
       return;
     }
-    const sku = variant ? `${product.sku}-${variant.skuSuffix}` : product.sku;
+    const sku = itemSku(product, variant);
     const unitPriceInr = unitPrice(product, variant);
     if (unitPriceInr === null) {
       showToast('This product is sold on quotation. Ask us for a price.');
@@ -660,6 +694,7 @@ export default function App() {
         },
       ];
     });
+    trackAddToCart({ sku, name: product.name, unitPriceInr, qty });
     showToast(`Added ${product.name} to cart.`);
 
     const flight = flyToCart(photo);
@@ -936,7 +971,18 @@ export default function App() {
         )}
       </main>
 
-      {route.name !== 'admin' && <Footer categories={categories} settings={settings} onNavigate={navigate} />}
+      {route.name !== 'admin' && (
+        <Footer
+          categories={categories}
+          settings={settings}
+          onNavigate={navigate}
+          onOpenAdChoices={asksForAds ? () => setAdConsent(null) : undefined}
+        />
+      )}
+
+      {asksForAds && !inAdmin && adConsent === null && (
+        <AdConsentBanner onChoose={handleAdChoice} onReadPolicy={() => navigate({ name: 'cms', slug: 'privacy-policy' })} />
+      )}
 
       {/* Slide-Over Cart Drawer: always mounted so that it can also slide out */}
       <div

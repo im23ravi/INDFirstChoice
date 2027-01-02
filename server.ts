@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express, { type Request, type Response, type NextFunction } from 'express';
-import { and, desc, eq, getTableColumns, ilike, inArray, isNull, like, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, ilike, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from './src/db/index.ts';
 import {
@@ -29,6 +29,7 @@ import { makeDeliveryFree } from './src/db/free-delivery.ts';
 import { removeSampleOrders, removeSampleTicket } from './src/db/sample-cleanup.ts';
 import { fillTopSelling } from './src/db/top-selling.ts';
 import { applyCategoryPhotos } from './src/db/category-photos.ts';
+import { prepareForAds } from './src/db/ads-ready.ts';
 import { importMachinewalahCatalog, removeOldProducts } from './src/db/machinewalah-import.ts';
 import {
   createAdminSessionToken,
@@ -121,6 +122,9 @@ import {
   restoreBackup,
   uploadPath,
 } from './src/lib/backup.ts';
+import { adTagsInUse, campaignReport, conversionsApiReady, noteAdIds, readAttribution, reportLead } from './src/lib/ad-events.ts';
+import { buildProductFeed, offerFor, openingVariant } from './src/lib/product-feed.ts';
+import { attributionLabel, itemSku, readAdIds, type AdIds } from './src/utils/ads.ts';
 import { isProduction, isTestMode } from './src/lib/runtime.ts';
 import { unitPrice, validateGstin } from './src/utils/format.ts';
 import type { ProductVariant } from './src/types.ts';
@@ -227,6 +231,12 @@ function parseCsvLines(csvText: string): string[][] {
 }
 
 async function getBusinessConfig() {
+  const config = await readBusinessConfig();
+  noteAdIds(config as AdIds);
+  return config;
+}
+
+async function readBusinessConfig() {
   const rows = await db.select().from(siteSettings).where(eq(siteSettings.key, 'business_config')).limit(1);
   return (rows[0]?.value ?? {
     brandName: 'IND First Choice',
@@ -318,7 +328,7 @@ async function startServer() {
   app.set('trust proxy', Number(process.env['TRUST_PROXY_HOPS'] || 1));
 
   app.disable('x-powered-by');
-  app.use(securityHeaders(SERVE_BUILT_SITE));
+  app.use(securityHeaders(SERVE_BUILT_SITE, adTagsInUse));
   app.use(['/api/admin', '/api/account', '/api/auth', '/api/orders', '/api/payments'], noStore);
 
   // Razorpay webhook requires raw body for HMAC verification
@@ -394,6 +404,7 @@ async function startServer() {
         [
           'User-agent: *',
           'Allow: /',
+          'Allow: /api/feeds/',
           'Disallow: /api/',
           'Disallow: /admin',
           'Disallow: /account',
@@ -485,31 +496,31 @@ async function startServer() {
     try {
       await ensureSeeded();
       const base = getBaseUrl(req);
-      const [allProds, allBrands] = await Promise.all([
-        db.select().from(products).where(eq(products.isActive, true)),
+      const [allProds, allBrands, allCategories, config] = await Promise.all([
+        db.select().from(products).where(eq(products.isActive, true)).orderBy(products.id),
         db.select().from(brands),
+        db.select().from(categories),
+        getBusinessConfig(),
       ]);
       const brandMap = new Map(allBrands.map((b) => [b.id, b.name]));
-      const items = allProds
-        .filter((p) => p.sellingPriceInr > 0) // Google refuses products without a price
-        .map(
-          (p) => `<item>
-  <g:id>${escapeXml(p.sku)}</g:id>
-  <g:title>${escapeXml(p.name)}</g:title>
-  <g:description>${escapeXml(p.shortDescription || p.description)}</g:description>
-  <g:link>${escapeXml(`${base}/product/${p.slug}`)}</g:link>
-  <g:image_link>${escapeXml(toAbsAssetUrl(base, p.images[0] || ''))}</g:image_link>
-  <g:brand>${escapeXml(brandMap.get(p.brandId) || 'IND First Choice')}</g:brand>
-  <g:condition>new</g:condition>
-  <g:availability>${p.stockAvailable > 0 ? 'in_stock' : 'out_of_stock'}</g:availability>
-  <g:price>${p.sellingPriceInr} INR</g:price>
-  <g:mpn>${escapeXml(p.modelNumber)}</g:mpn>
-</item>`,
-        )
-        .join('\n');
-      res.type('application/xml').send(
-        `<?xml version="1.0" encoding="UTF-8"?>\n<rss xmlns:g="http://base.google.com/ns/1.0" version="2.0">\n<channel>\n<title>IND First Choice Product Feed</title>\n<link>${escapeXml(base)}</link>\n<description>Industrial Machinery, Material Handling, Winches &amp; Rigging Hardware across India</description>\n${items}\n</channel>\n</rss>`,
+      const categoryMap = new Map(allCategories.map((c) => [c.id, c]));
+      const feed = buildProductFeed(
+        allProds.map((p) => {
+          const category = categoryMap.get(p.categoryId);
+          const sub = category?.subcategories.find((x) => x.slug === p.subcategorySlug)?.name;
+          return {
+            product: p,
+            brand: brandMap.get(p.brandId) || 'IND First Choice',
+            productType: [category?.name, sub].filter(Boolean).join(' > '),
+          };
+        }),
+        {
+          baseUrl: base,
+          assetUrl: (path) => toAbsAssetUrl(base, path),
+          freeDelivery: Number(config['freeShippingThresholdInr'] ?? 0) <= 0,
+        },
       );
+      res.type('application/xml').send(feed);
     } catch (err) {
       console.error('Merchant feed error:', err);
       res.status(500).json({ error: 'Failed to generate product feed' });
@@ -542,6 +553,7 @@ async function startServer() {
         cmsPages: allCms,
         reviews: allReviews,
         settings: config,
+        adTracking: !isTestMode(), // trial copies must not report visits and sales to Meta or Google
         paymentGateways: availableGateways(),
         loginChannel: loginChannel(),
       });
@@ -801,6 +813,7 @@ async function startServer() {
             ),
           ],
           notes: data.notes,
+          attribution: readAttribution(req.body?.attribution, req.get('user-agent')),
         })
         .returning();
       });
@@ -982,6 +995,7 @@ async function startServer() {
           additionalNotes: d.additionalNotes,
           poAttachmentName: d.poAttachmentData ? d.poAttachmentName : '',
           poAttachmentData: d.poAttachmentData,
+          attribution: readAttribution(req.body?.attribution, req.get('user-agent')),
           status: 'requested',
         })
         .returning();
@@ -990,6 +1004,7 @@ async function startServer() {
         `${d.productRequirements} (Qty: ${d.requestedQuantity})`,
         `Delivery: ${d.deliveryLocation}`,
       ]);
+      reportLead(created[0], '/bulk-orders');
       const { poAttachmentData: _file, ...quotation } = created[0];
       res.status(201).json({ quotation });
     } catch (err) {
@@ -998,12 +1013,72 @@ async function startServer() {
     }
   });
 
+  // "Best price / callback" on a product page. Staff see it with the other enquiries.
+  app.post('/api/callback-requests', rateLimit(10, 60_000), optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const parsed = z
+        .object({
+          name: z.string().trim().min(2, 'Enter your name.').max(120),
+          phone: z
+            .string()
+            .max(24)
+            .transform((v) => normalizeIndianPhone(v))
+            .refine((v) => v !== null, 'Enter a valid 10-digit mobile number.')
+            .transform((v) => v!),
+          productId: z.number().int().positive(),
+          variantId: z.string().max(60).optional().default(''),
+          qty: z.number().int().min(1, 'Enter how many you need.').max(10000),
+          location: z.string().trim().max(160).optional().default(''),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message || 'Please check the details.' });
+        return;
+      }
+      const d = parsed.data;
+      const [product] = await db
+        .select()
+        .from(products)
+        .where(and(eq(products.id, d.productId), eq(products.isActive, true)))
+        .limit(1);
+      if (!product) throw new UserFacingError('Product not found.', 404);
+      const variant = product.variants.find((v) => v.id === d.variantId);
+      const quoteNumber = newReference('CB');
+      const wanted = [product.name, variant?.label, `(${itemSku(product, variant)})`].filter(Boolean).join(' ');
+      const [created] = await db
+        .insert(quotations)
+        .values({
+          quoteNumber,
+          requestType: 'callback',
+          userId: req.authCtx?.dbUserId || null,
+          customerName: d.name,
+          companyName: '',
+          phone: d.phone,
+          email: '',
+          deliveryLocation: d.location,
+          productRequirements: wanted,
+          requestedQuantity: d.qty,
+          attribution: readAttribution(req.body?.attribution, req.get('user-agent')),
+        })
+        .returning(quotationColumns);
+      void notifyShop(`Callback request ${quoteNumber}: ${d.phone}`, [
+        `${d.name}, ${d.phone}`,
+        `${wanted} (Qty: ${d.qty})`,
+        ...(d.location ? [`Delivery: ${d.location}`] : []),
+      ]);
+      reportLead(created, `/product/${product.slug}`);
+      res.status(201).json({ reference: quoteNumber });
+    } catch (err) {
+      sendError(res, err, 'Unable to send your request. Please call or WhatsApp us.');
+    }
+  });
+
   app.post('/api/products/:id/reviews', rateLimit(10, 60_000), optionalAuth, async (req: AuthRequest, res) => {
     try {
       const productId = Number(req.params['id']);
       const schema = z.object({
         authorName: z.string().min(2).max(80),
-        companyOrRole: z.string().max(120).optional().default('Verified Customer'),
+        companyOrRole: z.string().max(120).optional().default('Customer'),
         rating: z.number().int().min(1).max(5),
         title: z.string().min(3).max(120),
         comment: z.string().min(5).max(1000),
@@ -1746,7 +1821,7 @@ async function startServer() {
           hsnCode: String(b.hsnCode || '8467'),
           stockAvailable: b.variants?.length ? variantTotal(b.variants) : Number(b.stockAvailable ?? 10),
           lowStockThreshold: Number(b.lowStockThreshold ?? 5),
-          warehouseLocation: String(b.warehouseLocation || 'Bhiwandi Hub, MH'),
+          warehouseLocation: String(b.warehouseLocation || 'Kanpur, UP'),
           capacitySpec: String(b.capacitySpec || ''),
           motorPowerSpec: String(b.motorPowerSpec || ''),
           weightKg: Number(b.weightKg ?? 10),
@@ -2966,7 +3041,7 @@ async function startServer() {
         variantId: z.string().max(60).optional().default(''),
         delta: z.number().int().min(-10000).max(10000),
         reason: z.string().min(2).max(200),
-        warehouse: z.string().max(120).optional().default('Bhiwandi Hub, MH'),
+        warehouse: z.string().max(120).optional().default('Kanpur, UP'),
         field: z.enum(['available', 'incoming', 'damaged']).optional().default('available'),
       });
       const parsed = schema.safeParse(req.body);
@@ -3118,6 +3193,7 @@ async function startServer() {
           .values({
             orderNumber: newReference('IFC'),
             userId: q.userId,
+            attribution: q.attribution,
             guestEmail: q.email,
             customerName: q.customerName,
             customerPhone: q.phone,
@@ -3492,6 +3568,39 @@ async function startServer() {
     }
   });
 
+  app.get('/api/admin/ads', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const days = Number(req.query['days']) || 0;
+      const since = new Date(days > 0 ? Date.now() - days * 86_400_000 : 0);
+      const seesOrders = hasPermission(req.authCtx!, 'orders');
+      const seesEnquiries = hasPermission(req.authCtx!, 'quotations');
+      const [recentOrders, enquiries] = await Promise.all([
+        seesOrders
+          ? db
+              .select({
+                totalInr: orders.totalInr,
+                attribution: orders.attribution,
+                orderStatus: orders.orderStatus,
+                paymentStatus: orders.paymentStatus,
+              })
+              .from(orders)
+              .where(gte(orders.createdAt, since))
+          : [],
+        seesEnquiries
+          ? db.select({ attribution: quotations.attribution }).from(quotations).where(gte(quotations.createdAt, since))
+          : [],
+      ]);
+      res.json({
+        testMode: isTestMode(),
+        conversionsApi: conversionsApiReady(),
+        feedUrl: `${getBaseUrl(req)}/api/feeds/google-merchant.xml`,
+        campaigns: campaignReport(recentOrders.filter(countsAsSale), enquiries, attributionLabel),
+      });
+    } catch (err) {
+      sendError(res, err, 'Unable to load the ads report.');
+    }
+  });
+
   app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
     try {
       const current = await getBusinessConfig();
@@ -3523,7 +3632,12 @@ async function startServer() {
       if ('defaultSeoTitle' in body) socialPatch['defaultSeoTitle'] = String(body['defaultSeoTitle'] || '').trim().slice(0, 100);
       if ('defaultSeoDescription' in body) socialPatch['defaultSeoDescription'] = String(body['defaultSeoDescription'] || '').trim().slice(0, 200);
       if ('seoKeywords' in body) socialPatch['seoKeywords'] = String(body['seoKeywords'] || '').trim().slice(0, 500);
-      const next = { ...current, ...body, ...socialPatch };
+      const ads = readAdIds(body);
+      if (ads.problem) {
+        res.status(400).json({ error: ads.problem });
+        return;
+      }
+      const next = { ...current, ...body, ...socialPatch, ...ads.patch };
       await db
         .insert(siteSettings)
         .values({ key: 'business_config', value: next })
@@ -3531,6 +3645,7 @@ async function startServer() {
           target: siteSettings.key,
           set: { value: next, updatedAt: new Date() },
         });
+      noteAdIds(next as AdIds);
       await logAudit(req.authCtx!.email, 'UPDATE_SETTINGS', 'site_settings', 'business_config', 'Updated store config');
       res.json({ settings: next });
     } catch (err) {
@@ -3716,6 +3831,7 @@ async function startServer() {
       'Buy concrete mixers, pallet trucks, stackers, electric hoists, winches & rigging hardware across India with GST invoices and PAN India delivery.';
     let keywords = '';
     let verification = '';
+    let metaVerification = '';
     let image = `${base}/assets/og-ind-first-choice.jpg`;
     let ogType = 'website';
     let robots = 'index, follow, max-image-preview:large';
@@ -3747,6 +3863,7 @@ async function startServer() {
       if (typeof bizConfig['googleSiteVerification'] === 'string' && bizConfig['googleSiteVerification'].trim()) {
         verification = bizConfig['googleSiteVerification'].trim();
       }
+      metaVerification = String(bizConfig['metaDomainVerification'] || '');
 
       if (['/admin', '/cart', '/checkout', '/account', '/order-confirmation', '/payment-return'].some((p) => reqPath === p || reqPath.startsWith(`${p}/`))) {
         robots = 'noindex, nofollow';
@@ -3796,24 +3913,26 @@ async function startServer() {
           if (absImages[0]) image = absImages[0];
           ogType = 'product';
           const validUntil = new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10);
+          const variant = openingVariant(p.variants, String(req.query['variant'] || ''));
+          const { priceInr, inStock } = offerFor(p, variant);
           const productLd: Record<string, unknown> = {
             '@context': 'https://schema.org',
             '@type': 'Product',
             name: p.name,
-            sku: p.sku,
+            sku: itemSku(p, variant),
             mpn: p.modelNumber,
             description: desc,
             category: catRow?.name || 'Industrial Machinery',
             brand: { '@type': 'Brand', name: brandRow?.name || 'IND First Choice' },
             image: absImages.length > 0 ? absImages : [image],
-            ...(p.sellingPriceInr > 0 ? { offers: {
+            ...(priceInr !== null ? { offers: {
               '@type': 'Offer',
               url: `${base}${reqPath}`,
               priceCurrency: 'INR',
-              price: p.sellingPriceInr,
+              price: priceInr,
               priceValidUntil: validUntil,
               itemCondition: 'https://schema.org/NewCondition',
-              availability: p.stockAvailable > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+              availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
               seller: { '@type': 'Organization', name: 'IND First Choice' },
             } } : {}),
           };
@@ -3826,7 +3945,7 @@ async function startServer() {
             };
           }
           extraLdBlocks.push(
-            `<script type="application/ld+json">${JSON.stringify(productLd).replace(/</g, '\\u003c')}</script>`,
+            `<script type="application/ld+json" id="ifc-product-jsonld">${JSON.stringify(productLd).replace(/</g, '\\u003c')}</script>`,
           );
           extraLdBlocks.push(
             makeBreadcrumbLd([
@@ -3935,6 +4054,7 @@ async function startServer() {
       `<link rel="canonical" href="${safeCanonical}" />`,
       `<meta property="og:url" content="${safeCanonical}" />`,
       verification ? `<meta name="google-site-verification" content="${escapeXml(verification)}" />` : '',
+      metaVerification ? `<meta name="facebook-domain-verification" content="${escapeXml(metaVerification)}" />` : '',
       ...extraLdBlocks,
     ]
       .filter(Boolean)
@@ -4012,9 +4132,11 @@ async function startServer() {
     await applyCategoryPhotos();
     await removeSampleOrders();
     await removeSampleTicket();
+    await prepareForAds();
   } catch (err) {
     console.error('Catalog setup failed:', err);
   }
+  await getBusinessConfig().catch(() => undefined); // tells the security headers whether ad tags are in use
 
   const releaseUnpaid = () => {
     expireUnpaidOrders().catch((err) => console.error('Releasing unpaid orders failed:', err));

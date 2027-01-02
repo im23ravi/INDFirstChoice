@@ -19,6 +19,7 @@ import type {
 import { formatINR, validateGstin } from '../utils/format.ts';
 import { canonicalState, computeOrderGst } from '../utils/gst.ts';
 import { optionalAuthFetch } from '../lib/firebase.ts';
+import { currentAttribution } from '../utils/tracking.ts';
 import { GATEWAY_NAMES, type PaymentRequest } from '../lib/checkout.ts';
 import type { PaymentGateway } from '../lib/gateways.ts';
 import { PaymentModal } from '../components/PaymentModal.tsx';
@@ -216,6 +217,7 @@ export function CartCheckoutPage({
           paymentMethod,
           ...(paymentMethod === 'cod' ? { advanceGateway } : {}),
           notes,
+          attribution: currentAttribution(),
         }),
       });
       const data = await res.json();

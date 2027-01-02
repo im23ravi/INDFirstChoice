@@ -21,6 +21,7 @@ See `.env.example` for the full list. The ones that matter before going live:
 - `TRUST_PROXY_HOPS`: the number of proxies in front of the server. If it is wrong, all visitors share one address and the limit of 10 codes per hour blocks everyone.
 - `DELHIVERY_API_TOKEN`, `DELHIVERY_PICKUP_NAME`: optional. Without them the admin types in the AWB / LR number.
   With the token, live tracking is on too (`src/lib/delhivery-tracking.ts`): every 10 minutes the scans of shipped orders are read from Delhivery's parcel (B2C) tracking API. Freight (B2B) LR numbers use another Delhivery API and are not followed. An order moves to In Transit and Delivered by itself. A parcel on its way back never changes the order: the shop gets an email and decides.
+- `META_CAPI_ACCESS_TOKEN`: optional. See Ads and Tracking.
 - `SMTP_*`: optional. Without them no order emails are sent.
 - `APP_TEST_MODE=true`: for trying the app out. Simulates payments. A live site (`npm start`) ignores it.
 
@@ -34,7 +35,7 @@ See `.env.example` for the full list. The ones that matter before going live:
 
 ## Security
 
-- `src/middleware/security.ts` sets the security headers. The Content-Security-Policy lets scripts run only from this site, Razorpay and Google sign-in. A new outside script, such as an analytics tag, must be added there. It is off in `npm run dev`.
+- `src/middleware/security.ts` sets the security headers. The Content-Security-Policy lets scripts run only from this site, Razorpay and Google sign-in. The scripts of Meta and Google ads are added only while an ad ID is saved. Any other new outside script must be added there. It is off in `npm run dev`.
 - `src/middleware/rate-limit.ts` limits requests per visitor and route. After 10 wrong admin passcodes a visitor waits up to 15 minutes, and after 100 from all visitors together everyone does. The owner can still sign in with Google.
 - `src/lib/startup-check.ts` prints `SECURITY:` lines in the server log when a live site has a weak or missing setting. Read them after every deploy.
 - Exported CSV cells that Excel would run as a formula start with a `'` (`src/utils/csv.ts`). The product import removes it again.
@@ -67,6 +68,17 @@ Both are in the admin panel under **Backup & 2-Step Login**.
 - Once it is issued, the order's status can't be changed and the order can't be reopened, because its invoice no longer stands.
 - Staff open it from Orders, Returns & Refunds, or Invoices. Customers download it from My Orders. The sales report CSV lists its number, date and amount.
 - Existing databases need the `credit_note_number` and `credit_note_date` columns on `orders` (`npx drizzle-kit push`) before the server starts.
+
+## Ads and Tracking
+
+- The IDs of Meta Pixel, GA4 and Google Ads are entered in the admin panel under **Ads & Tracking** (`src/utils/ads.ts` checks them). Without an ID nothing is loaded and visitors are not asked anything. In test mode tracking is always off.
+- `src/utils/tracking.ts` loads the tags only after the visitor chose **Accept**, and sends product view, add to cart, checkout, purchase, enquiry and WhatsApp / phone taps. Page views are left to the tags: keep "Enhanced measurement" on in GA4.
+- `src/lib/ad-events.ts` also sends paid orders and enquiries from the server (Meta Conversions API), with consent only and with email and phone hashed. Both use the same event ID, so Meta counts a sale once.
+- `orders.attribution` and `quotations.attribution` hold where the customer came from, for 30 days after the last campaign link. Click IDs are kept only with consent.
+- `/api/feeds/google-merchant.xml` (`src/lib/product-feed.ts`) lists every option as its own product, for Google Merchant Center and the Meta catalog. Its IDs are the SKUs used in the cart and by the tags (`itemSku`); all of them must stay the same. Links open the page on that option.
+- While a free delivery threshold is set, the feed has no shipping cost, and it must be entered in Merchant Center.
+- **Get Best Price / Callback** on product pages saves a `quotations` row with `request_type` = `callback`, shown under Wholesale Enquiries.
+- Existing databases need `orders.attribution`, `quotations.attribution` and `quotations.request_type` (`npx drizzle-kit push`) before the server starts.
 
 ## Delivery PIN Code
 

@@ -5,9 +5,9 @@ import type { NextFunction, Request, Response } from 'express';
  * Frames, connections and forms allow every https address, because a card payment can lead to any bank's page
  * and Razorpay publishes no list of its addresses.
  */
-const CONTENT_SECURITY_POLICY = [
+const contentSecurityPolicy = (adTags: boolean) => [
   "default-src 'self'",
-  "script-src 'self' https://*.razorpay.com https://apis.google.com",
+  `script-src 'self' https://*.razorpay.com https://apis.google.com${adTags ? AD_SCRIPTS : ''}`,
   "style-src 'self' 'unsafe-inline' https:",
   "font-src 'self' data: https:",
   "img-src 'self' data: blob: https: http:",
@@ -19,8 +19,12 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+// Meta Pixel, Google Ads and GA4. Allowed only while the owner has entered an id for one of them.
+const AD_SCRIPTS =
+  ' https://connect.facebook.net https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net';
+
 /** `builtSite` is false for the development server, whose live reload needs inline scripts. */
-export function securityHeaders(builtSite: boolean) {
+export function securityHeaders(builtSite: boolean, adTags: () => boolean = () => false) {
   return (req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -29,7 +33,7 @@ export function securityHeaders(builtSite: boolean) {
     // Payment and Google sign-in open their own windows, which still have to report back
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    if (builtSite) res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    if (builtSite) res.setHeader('Content-Security-Policy', contentSecurityPolicy(adTags()));
     if (builtSite && req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     next();
   };

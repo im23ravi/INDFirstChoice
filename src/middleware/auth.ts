@@ -370,6 +370,7 @@ const AREA_PERMISSION: Record<string, string> = {
   reviews: 'support',
   tickets: 'support',
   settings: 'settings',
+  ads: 'settings',
 };
 const REPORT_PERMISSION: Record<string, string> = { sales: 'orders', inventory: 'inventory', products: 'products' };
 

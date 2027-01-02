@@ -152,7 +152,7 @@ CREATE TABLE "products" (
 	"stock_incoming" integer DEFAULT 0 NOT NULL,
 	"stock_damaged" integer DEFAULT 0 NOT NULL,
 	"low_stock_threshold" integer DEFAULT 5 NOT NULL,
-	"warehouse_location" text DEFAULT 'Bhiwandi Hub, MH' NOT NULL,
+	"warehouse_location" text DEFAULT 'Kanpur, UP' NOT NULL,
 	"capacity_spec" text DEFAULT '' NOT NULL,
 	"motor_power_spec" text DEFAULT '' NOT NULL,
 	"weight_kg" integer DEFAULT 10 NOT NULL,
@@ -231,7 +231,7 @@ CREATE TABLE "stock_adjustments" (
 	"sku" text NOT NULL,
 	"delta" integer NOT NULL,
 	"reason" text NOT NULL,
-	"warehouse" text DEFAULT 'Bhiwandi Hub, MH' NOT NULL,
+	"warehouse" text DEFAULT 'Kanpur, UP' NOT NULL,
 	"performed_by" text NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL
 );

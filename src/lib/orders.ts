@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { and, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { counters, coupons, orders, products, type OrderItemRecord, type ProductVariant } from '../db/schema.ts';
+import { reportPurchase } from './ad-events.ts';
 
 export type Order = typeof orders.$inferSelect;
 export type Coupon = typeof coupons.$inferSelect;
@@ -316,7 +317,7 @@ export async function creditNotePatch(tx: Tx, ord: Order): Promise<Partial<typeo
 
 /** Records a verified online payment. Safe to call twice (browser and webhook both report it). */
 export async function recordPayment(orderId: number, paymentId: string): Promise<{ order: Order; firstTime: boolean }> {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const ord = await lockOrder(tx, orderId);
     if (!['pending', 'cod_advance_pending', 'failed'].includes(ord.paymentStatus)) return { order: ord, firstTime: false };
 
@@ -366,6 +367,8 @@ export async function recordPayment(orderId: number, paymentId: string): Promise
       .returning();
     return { order: paid, firstTime: true };
   });
+  if (result.firstTime && result.order.orderStatus !== 'cancelled') reportPurchase(result.order);
+  return result;
 }
 
 /** Cancels an unpaid order, unless it was paid or got a new payment attempt since it was looked up. */

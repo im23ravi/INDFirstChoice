@@ -301,7 +301,7 @@ export function SupportPage({ settings }: { settings: SiteSettings }) {
             <div className="space-y-1.5 font-mono text-xs text-neutral-300 pt-2 border-t border-neutral-800">
               <div>Email: <a href={`mailto:${settings.supportEmail}`} className="hover:text-[#FFC107]">{settings.supportEmail}</a></div>
               <div>Phone: <a href={telHref(settings.supportPhone)} className="hover:text-[#FFC107]">{settings.supportPhone}</a></div>
-              <div>Hub: {settings.warehouseAddress}</div>
+              <div>Warehouse: {settings.warehouseAddress}</div>
             </div>
             <div className="pt-3 border-t border-neutral-800 space-y-2">
               <div className="text-xs font-bold uppercase tracking-wide text-neutral-400">Follow IND First Choice</div>

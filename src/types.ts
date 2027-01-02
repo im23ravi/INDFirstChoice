@@ -1,3 +1,4 @@
+import type { Attribution } from './utils/ads.ts';
 export interface SubcategoryItem {
   name: string;
   slug: string;
@@ -182,6 +183,7 @@ export interface Order {
   lrnNumber: string;
   trackingHistory: TrackingEvent[];
   notes: string;
+  attribution?: Attribution;
   createdAt: string;
 }
 
@@ -196,6 +198,8 @@ export interface QuoteLineItem {
 export interface Quotation {
   id: number;
   quoteNumber: string;
+  requestType?: string;
+  attribution?: Attribution;
   userId: number | null;
   customerName: string;
   companyName: string;
@@ -308,6 +312,9 @@ export interface SiteSettings {
   ga4MeasurementId?: string;
   metaPixelId?: string;
   googleAdsConversionId?: string;
+  googleAdsPurchaseLabel?: string;
+  googleAdsLeadLabel?: string;
+  metaDomainVerification?: string;
   facebookUrl?: string;
   instagramUrl?: string;
   youtubeUrl?: string;

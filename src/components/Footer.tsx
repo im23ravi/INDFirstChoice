@@ -9,9 +9,11 @@ interface FooterProps {
   categories: Category[];
   settings: SiteSettings;
   onNavigate: (route: ViewRoute) => void;
+  /** Missing while no ad tracking is set up, because then there is nothing to choose. */
+  onOpenAdChoices?: () => void;
 }
 
-export function Footer({ categories, settings, onNavigate }: FooterProps) {
+export function Footer({ categories, settings, onNavigate, onOpenAdChoices }: FooterProps) {
   const [email, setEmail] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
 
@@ -85,7 +87,7 @@ export function Footer({ categories, settings, onNavigate }: FooterProps) {
             <div className="space-y-1 text-neutral-400 font-mono">
               <div>Legal Entity: {settings.legalName}</div>
               <div>GSTIN: {settings.gstin}</div>
-              <div>Hub: {settings.warehouseAddress}</div>
+              <div>Warehouse: {settings.warehouseAddress}</div>
               <div>
                 Support:{' '}
                 <a href={telHref(settings.supportPhone)} className="hover:text-[#FFC107]">{settings.supportPhone}</a>
@@ -149,6 +151,9 @@ export function Footer({ categories, settings, onNavigate }: FooterProps) {
               <li><button type="button" onClick={() => onNavigate({ name: 'cms', slug: 'warranty-policy' })} className="hover:text-[#FFC107] cursor-pointer">Warranty Policy</button></li>
               <li><button type="button" onClick={() => onNavigate({ name: 'cms', slug: 'privacy-policy' })} className="hover:text-[#FFC107] cursor-pointer">Privacy Policy</button></li>
               <li><button type="button" onClick={() => onNavigate({ name: 'cms', slug: 'terms-conditions' })} className="hover:text-[#FFC107] cursor-pointer">Terms & Conditions</button></li>
+              {onOpenAdChoices && (
+                <li><button type="button" onClick={onOpenAdChoices} className="hover:text-[#FFC107] cursor-pointer">Ad &amp; Cookie Choices</button></li>
+              )}
             </ul>
           </div>
         </div>

@@ -24,6 +24,9 @@ await client.exec(`
   ALTER TABLE orders ADD COLUMN IF NOT EXISTS credit_note_number text DEFAULT '' NOT NULL;
   ALTER TABLE orders ADD COLUMN IF NOT EXISTS credit_note_date timestamp;
   ALTER TABLE quotations ADD COLUMN IF NOT EXISTS po_attachment_data text DEFAULT '' NOT NULL;
+  ALTER TABLE orders ADD COLUMN IF NOT EXISTS attribution jsonb DEFAULT '{}'::jsonb NOT NULL;
+  ALTER TABLE quotations ADD COLUMN IF NOT EXISTS attribution jsonb DEFAULT '{}'::jsonb NOT NULL;
+  ALTER TABLE quotations ADD COLUMN IF NOT EXISTS request_type text DEFAULT 'quotation' NOT NULL;
   CREATE TABLE IF NOT EXISTS otp_deliveries (
     id serial PRIMARY KEY NOT NULL, phone_masked text NOT NULL, channel text NOT NULL, status text NOT NULL,
     reason text DEFAULT '' NOT NULL, created_at timestamp DEFAULT now() NOT NULL
