@@ -1,0 +1,42 @@
+# Render Blueprint: the web server, its PostgreSQL database and a disk for the backups.
+# Keys marked "sync: false" are typed into the Render dashboard, never into this file.
+databases:
+  - name: ifc-db
+    plan: 0.1c-256mb
+    region: singapore
+    postgresMajorVersion: '16'
+    databaseName: ifc
+    user: ifc
+    diskSizeGB: 1
+    ipAllowList: [] # reachable only from the web server below
+
+services:
+  - type: web
+    name: ifc-web
+    runtime: node
+    plan: 0.5c-512mb
+    region: singapore
+    autoDeployTrigger: 'off' # a new version goes live only when someone presses Deploy
+    buildCommand: npm install --include=dev --no-audit --no-fund && npm run build
+    preDeployCommand: npx drizzle-kit push --config=src/db/drizzle.config.ts
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: ifc-backups
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 22.24.0
+      - key: BACKUP_DIR
+        value: /var/data/backups
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ifc-db
+          property: connectionString
+      - key: ADMIN_TOKEN_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSCODE
+        sync: false

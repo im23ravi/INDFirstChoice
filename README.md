@@ -51,6 +51,13 @@ See `.env.example` for the full list. The ones that matter before going live:
 - The admin panel shows which settings are set and the delivery log under **WhatsApp Login**.
 - Existing databases need the `otp_deliveries` table (`npx drizzle-kit push`) before the server starts.
 
+## Hosting on Render
+
+`render.yaml` describes the whole setup: web server, PostgreSQL and a disk for the backups, all in Singapore. In Render choose **New > Blueprint**, pick this repository, and type in `ADMIN_EMAIL` and `ADMIN_PASSCODE` when asked. Payment, SMS, email and Delhivery keys are added later under the service's **Environment**. Deploys are started by hand.
+
+- Google sign-in works only on addresses listed in Firebase under **Authentication > Settings > Authorized domains**.
+- Until a payment key is added, visitors can browse but not check out.
+
 ## Backup and 2-Step Admin Login
 
 Both are in the admin panel under **Backup & 2-Step Login**.
