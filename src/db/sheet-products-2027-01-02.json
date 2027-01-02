@@ -4959,7 +4959,10 @@
    "subcategorySlug": "monkey-cranes",
    "shortDescription": "Mini Crane with 45 kg Frame, 7 mm × 30 m Wire Rope, for construction material lifting.",
    "description": "Mini Crane – 45 kg Frame, 7 mm × 30 m Wire Rope. Designed for construction material lifting. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/500-kg-mini-crane-orange-45-kg-frame-1.webp",
+    "/assets/machinewalah/500-kg-mini-crane-orange-45-kg-frame-2.webp"
+   ],
    "mrpInr": 29500,
    "sellingPriceInr": 29500,
    "gstRate": 18,
@@ -5018,7 +5021,10 @@
    "subcategorySlug": "monkey-cranes",
    "shortDescription": "Mini Crane with 45 kg Frame, 8 mm × 40 m Wire Rope, for construction material lifting.",
    "description": "Mini Crane – 45 kg Frame, 8 mm × 40 m Wire Rope. Designed for construction material lifting. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/500-kg-mini-crane-orange-45-kg-frame-1.webp",
+    "/assets/machinewalah/500-kg-mini-crane-orange-45-kg-frame-2.webp"
+   ],
    "mrpInr": 31500,
    "sellingPriceInr": 31500,
    "gstRate": 18,
@@ -5205,7 +5211,10 @@
    "subcategorySlug": "monkey-cranes",
    "shortDescription": "Mini Crane with 65 kg Expandable Frame, 7 mm × 30 m Wire Rope, for construction material lifting.",
    "description": "Mini Crane – 65 kg Expandable Frame, 7 mm × 30 m Wire Rope. Designed for construction material lifting. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/mini-crane-frame-1.webp",
+    "/assets/catalog/ifc-mh-mini-crane-65kg.jpg"
+   ],
    "mrpInr": 31620,
    "sellingPriceInr": 31620,
    "gstRate": 18,
@@ -5269,7 +5278,10 @@
    "subcategorySlug": "monkey-cranes",
    "shortDescription": "Mini Crane with 65 kg Expandable Frame, 8 mm × 40 m Wire Rope, for construction material lifting.",
    "description": "Mini Crane – 65 kg Expandable Frame, 8 mm × 40 m Wire Rope. Designed for construction material lifting. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/mini-crane-frame-1.webp",
+    "/assets/catalog/ifc-mh-mini-crane-65kg.jpg"
+   ],
    "mrpInr": 34222,
    "sellingPriceInr": 34222,
    "gstRate": 18,
@@ -5333,7 +5345,10 @@
    "subcategorySlug": "monkey-cranes",
    "shortDescription": "Mini Crane with 85 kg Frame, 7 mm × 30 m Wire Rope, for construction material lifting.",
    "description": "Mini Crane – 85 kg Frame, 7 mm × 30 m Wire Rope. Designed for construction material lifting. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/800-kg-welded-type-mini-crane-stand-86-kg-1.webp",
+    "/assets/catalog/ifc-mh-mini-crane-85kg.jpg"
+   ],
    "mrpInr": 38000,
    "sellingPriceInr": 38000,
    "gstRate": 18,
@@ -5392,7 +5407,10 @@
    "subcategorySlug": "monkey-cranes",
    "shortDescription": "Mini Crane with 85 kg Frame, 8 mm × 40 m Wire Rope, for construction material lifting.",
    "description": "Mini Crane – 85 kg Frame, 8 mm × 40 m Wire Rope. Designed for construction material lifting. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/800-kg-welded-type-mini-crane-stand-86-kg-1.webp",
+    "/assets/catalog/ifc-mh-mini-crane-85kg.jpg"
+   ],
    "mrpInr": 40670,
    "sellingPriceInr": 40670,
    "gstRate": 18,
@@ -5451,7 +5469,10 @@
    "subcategorySlug": "monkey-cranes",
    "shortDescription": "Mini Crane with 85 kg Frame, 8 mm × 50 m Wire Rope, for construction material lifting.",
    "description": "Mini Crane – 85 kg Frame, 8 mm × 50 m Wire Rope. Designed for construction material lifting. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/800-kg-welded-type-mini-crane-stand-86-kg-1.webp",
+    "/assets/catalog/ifc-mh-mini-crane-85kg.jpg"
+   ],
    "mrpInr": 44500,
    "sellingPriceInr": 44500,
    "gstRate": 18,
@@ -5510,7 +5531,10 @@
    "subcategorySlug": "mini-electric-hoists",
    "shortDescription": "Mini Electric Hoist with PA-500, for material lifting in suitable installations.",
    "description": "Mini Electric Hoist – PA-500. Designed for material lifting in suitable installations. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/mini-electric-hoist-1.webp",
+    "/assets/machinewalah/mini-electric-hoist-2.webp"
+   ],
    "mrpInr": 9200,
    "sellingPriceInr": 9200,
    "gstRate": 18,
@@ -5564,7 +5588,10 @@
    "subcategorySlug": "mini-electric-hoists",
    "shortDescription": "Mini Electric Hoist with PA-600, for material lifting in suitable installations.",
    "description": "Mini Electric Hoist – PA-600. Designed for material lifting in suitable installations. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/mini-electric-hoist-1.webp",
+    "/assets/machinewalah/mini-electric-hoist-2.webp"
+   ],
    "mrpInr": 10914,
    "sellingPriceInr": 10914,
    "gstRate": 18,
@@ -5618,7 +5645,9 @@
    "subcategorySlug": "mini-electric-hoists",
    "shortDescription": "Mini Electric Hoist with PA-1000, for material lifting in suitable installations.",
    "description": "Mini Electric Hoist – PA-1000. Designed for material lifting in suitable installations. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/pa-hoist-only-up-down-1.webp"
+   ],
    "mrpInr": 15996,
    "sellingPriceInr": 15996,
    "gstRate": 18,
@@ -5672,7 +5701,10 @@
    "subcategorySlug": "mini-electric-hoists",
    "shortDescription": "Mini Electric Hoist with PA-2000, for material lifting in suitable installations.",
    "description": "Mini Electric Hoist – PA-2000. Designed for material lifting in suitable installations. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/mini-electric-hoist-1.webp",
+    "/assets/machinewalah/mini-electric-hoist-2.webp"
+   ],
    "mrpInr": 20828,
    "sellingPriceInr": 20828,
    "gstRate": 18,
@@ -5726,7 +5758,11 @@
    "subcategorySlug": "electric-winches",
    "shortDescription": "Electric Winch with 500–1000, 8 mm × 50 m, for material handling and lifting in suitable installations.",
    "description": "Electric Winch – 500–1000, 8 mm × 50 m. Designed for material handling and lifting in suitable installations. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/kcd-electric-winch-1.webp",
+    "/assets/machinewalah/kcd-electric-winch-2.webp",
+    "/assets/machinewalah/kcd-electric-winch-3.webp"
+   ],
    "mrpInr": 17111,
    "sellingPriceInr": 17111,
    "gstRate": 18,
@@ -5790,7 +5826,10 @@
    "subcategorySlug": "electric-winches",
    "shortDescription": "Electric Winch with 500–1000, 8 mm × 70 m, for material handling and lifting in suitable installations.",
    "description": "Electric Winch – 500–1000, 8 mm × 70 m. Designed for material handling and lifting in suitable installations. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/kcd-electric-winch-1.webp",
+    "/assets/machinewalah/kcd-electric-winch-3.webp"
+   ],
    "mrpInr": 18000,
    "sellingPriceInr": 18000,
    "gstRate": 18,
@@ -5854,7 +5893,9 @@
    "subcategorySlug": "electric-winches",
    "shortDescription": "Electric Winch with KCD 500–1000, 8 mm × 60 m, 3 Phase, for material handling and lifting in suitable installations.",
    "description": "Electric Winch – KCD 500–1000, 8 mm × 60 m, 3 Phase. Designed for material handling and lifting in suitable installations. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/kcd-860-three-phase-winch-machine-1.webp"
+   ],
    "mrpInr": 21500,
    "sellingPriceInr": 21500,
    "gstRate": 18,
@@ -5918,7 +5959,12 @@
    "subcategorySlug": "electric-winches",
    "shortDescription": "Clutch Winch with 7 mm × 30 m, 3 HP, for material lifting and handling in suitable installations.",
    "description": "Clutch Winch – 7 mm × 30 m, 3 HP. Designed for material lifting and handling in suitable installations. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/electric-clutch-winch-1.webp",
+    "/assets/machinewalah/electric-clutch-winch-2.webp",
+    "/assets/machinewalah/electric-clutch-winch-3.webp",
+    "/assets/machinewalah/electric-clutch-winch-5.webp"
+   ],
    "mrpInr": 17500,
    "sellingPriceInr": 17500,
    "gstRate": 18,
@@ -5977,7 +6023,9 @@
    "subcategorySlug": "electric-winches",
    "shortDescription": "Clutch Winch with 8 mm × 40 m, 3 HP/4 HP, for material lifting and handling in suitable installations.",
    "description": "Clutch Winch – 8 mm × 40 m, 3 HP/4 HP. Designed for material lifting and handling in suitable installations. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/electric-clutch-winch-1.webp"
+   ],
    "mrpInr": 20085,
    "sellingPriceInr": 20085,
    "gstRate": 18,
@@ -6036,7 +6084,9 @@
    "subcategorySlug": "electric-winches",
    "shortDescription": "Clutch Winch with 8 mm × 50 m, 5 HP, for material lifting and handling in suitable installations.",
    "description": "Clutch Winch – 8 mm × 50 m, 5 HP. Designed for material lifting and handling in suitable installations. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/electric-clutch-winch-1.webp"
+   ],
    "mrpInr": 23058,
    "sellingPriceInr": 23058,
    "gstRate": 18,
@@ -6218,7 +6268,10 @@
    "subcategorySlug": "tamping-rammers",
    "shortDescription": "Tamping Rammer with Electric, for soil compaction in confined construction areas.",
    "description": "Tamping Rammer – Electric. Designed for soil compaction in confined construction areas. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/tamping-rammer-3.webp",
+    "/assets/machinewalah/tamping-rammer-2.webp"
+   ],
    "mrpInr": 26500,
    "sellingPriceInr": 26500,
    "gstRate": 18,
@@ -6370,7 +6423,9 @@
    "subcategorySlug": "earth-compactors",
    "shortDescription": "Earth Compactor with GX-160 Engine, for ground and soil compaction.",
    "description": "Earth Compactor – GX-160 Engine. Designed for ground and soil compaction. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/plate-compactor-1.webp"
+   ],
    "mrpInr": 36500,
    "sellingPriceInr": 36500,
    "gstRate": 18,
@@ -6468,7 +6523,12 @@
    "subcategorySlug": "concrete-mixers",
    "shortDescription": "Concrete Mixer with 200 Litre, for mixing concrete and mortar for construction.",
    "description": "Concrete Mixer – 200 Litre. Designed for mixing concrete and mortar for construction. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/electric-concrete-mixer-1.webp",
+    "/assets/machinewalah/electric-concrete-mixer-2.webp",
+    "/assets/machinewalah/electric-concrete-mixer-3.webp",
+    "/assets/machinewalah/electric-concrete-mixer-4.webp"
+   ],
    "mrpInr": 20500,
    "sellingPriceInr": 20500,
    "gstRate": 18,
@@ -6571,7 +6631,12 @@
    "subcategorySlug": "concrete-mixers",
    "shortDescription": "Concrete Mixer with 250 Litre Yellow, for mixing concrete and mortar for construction.",
    "description": "Concrete Mixer – 250 Litre Yellow. Designed for mixing concrete and mortar for construction. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/electric-concrete-mixer-1.webp",
+    "/assets/machinewalah/electric-concrete-mixer-2.webp",
+    "/assets/machinewalah/electric-concrete-mixer-3.webp",
+    "/assets/machinewalah/electric-concrete-mixer-4.webp"
+   ],
    "mrpInr": 31242,
    "sellingPriceInr": 31242,
    "gstRate": 18,
@@ -6625,7 +6690,12 @@
    "subcategorySlug": "concrete-mixers",
    "shortDescription": "Concrete Mixer with 260 Litre, for mixing concrete and mortar for construction.",
    "description": "Concrete Mixer – 260 Litre. Designed for mixing concrete and mortar for construction. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/electric-concrete-mixer-1.webp",
+    "/assets/machinewalah/electric-concrete-mixer-2.webp",
+    "/assets/machinewalah/electric-concrete-mixer-3.webp",
+    "/assets/machinewalah/electric-concrete-mixer-4.webp"
+   ],
    "mrpInr": 30500,
    "sellingPriceInr": 30500,
    "gstRate": 18,
@@ -6674,7 +6744,11 @@
    "subcategorySlug": "concrete-mixers",
    "shortDescription": "Concrete Mixer with 230 Litre Engine, for mixing concrete and mortar for construction.",
    "description": "Concrete Mixer – 230 Litre Engine. Designed for mixing concrete and mortar for construction. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/petrol-engine-concrete-mixer-1.webp",
+    "/assets/machinewalah/petrol-engine-concrete-mixer-2.webp",
+    "/assets/machinewalah/petrol-engine-concrete-mixer-3.webp"
+   ],
    "mrpInr": 42800,
    "sellingPriceInr": 42800,
    "gstRate": 18,
@@ -6728,7 +6802,9 @@
    "subcategorySlug": "concrete-mixers",
    "shortDescription": "Concrete Mixer with 350 Litre Engine, for mixing concrete and mortar for construction.",
    "description": "Concrete Mixer – 350 Litre Engine. Designed for mixing concrete and mortar for construction. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/petrol-engine-concrete-mixer-1.webp"
+   ],
    "mrpInr": 49500,
    "sellingPriceInr": 49500,
    "gstRate": 18,
@@ -6782,7 +6858,13 @@
    "subcategorySlug": "concrete-mixers",
    "shortDescription": "Concrete Mixer with 250 Litre 4 Wheel, 2 HP Motor / Petrol Engine, for mixing concrete and mortar for construction.",
    "description": "Concrete Mixer – 250 Litre 4 Wheel, 2 HP Motor / Petrol Engine. Designed for mixing concrete and mortar for construction. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/half-bag-concrete-mixer-1.webp",
+    "/assets/machinewalah/half-bag-concrete-mixer-2.webp",
+    "/assets/machinewalah/half-bag-concrete-mixer-3.webp",
+    "/assets/machinewalah/half-bag-concrete-mixer-4.webp",
+    "/assets/machinewalah/half-bag-concrete-mixer-5.webp"
+   ],
    "mrpInr": 51500,
    "sellingPriceInr": 51500,
    "gstRate": 18,
@@ -6841,7 +6923,9 @@
    "subcategorySlug": "concrete-mixers",
    "shortDescription": "Concrete Mixer with 350 Litre Motor, for mixing concrete and mortar for construction.",
    "description": "Concrete Mixer – 350 Litre Motor. Designed for mixing concrete and mortar for construction. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/electric-concrete-mixer-1.webp"
+   ],
    "mrpInr": 42400,
    "sellingPriceInr": 42400,
    "gstRate": 18,
@@ -6895,7 +6979,10 @@
    "subcategorySlug": "screed-vibrators",
    "shortDescription": "Screed Vibrator with Electric, for levelling and finishing fresh concrete.",
    "description": "Screed Vibrator – Electric. Designed for levelling and finishing fresh concrete. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/concrete-screed-vibrator-1.webp",
+    "/assets/machinewalah/concrete-screed-vibrator-5.webp"
+   ],
    "mrpInr": 17500,
    "sellingPriceInr": 17500,
    "gstRate": 18,
@@ -6998,7 +7085,11 @@
    "subcategorySlug": "screed-vibrators",
    "shortDescription": "Screed Vibrator with Honda GX-35, for levelling and finishing fresh concrete.",
    "description": "Screed Vibrator – Honda GX-35. Designed for levelling and finishing fresh concrete. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/concrete-screed-vibrator-3.webp",
+    "/assets/machinewalah/concrete-screed-vibrator-2.webp",
+    "/assets/machinewalah/concrete-screed-vibrator-4.webp"
+   ],
    "mrpInr": 30500,
    "sellingPriceInr": 30500,
    "gstRate": 18,
@@ -7101,7 +7192,12 @@
    "subcategorySlug": "power-trowels",
    "shortDescription": "Power Trowel with GX-160 Engine, for finishing and smoothing concrete floors.",
    "description": "Power Trowel – GX-160 Engine. Designed for finishing and smoothing concrete floors. Select this configuration according to the job requirements. Confirm operating requirements, installation, and safety instructions with the supplier before use.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/power-trowel-machine-1.webp",
+    "/assets/machinewalah/power-trowel-machine-3.webp",
+    "/assets/machinewalah/power-trowel-machine-4.webp",
+    "/assets/machinewalah/power-trowel-machine-5.webp"
+   ],
    "mrpInr": 34500,
    "sellingPriceInr": 34500,
    "gstRate": 18,
@@ -7204,7 +7300,13 @@
    "subcategorySlug": "rebar-machines",
    "shortDescription": "GF-20 machinery. Confirm the machine type and specifications before purchase.",
    "description": "GF-20 Machinery. Model: GF-20. Product type, function and technical specifications require supplier confirmation.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/gf-20-ring-making-machine-1.webp",
+    "/assets/machinewalah/gf-20-ring-making-machine-2.webp",
+    "/assets/machinewalah/gf-20-ring-making-machine-3.webp",
+    "/assets/machinewalah/gf-20-ring-making-machine-4.webp",
+    "/assets/machinewalah/gf-20-ring-making-machine-5.webp"
+   ],
    "mrpInr": 34000,
    "sellingPriceInr": 34000,
    "gstRate": 18,
@@ -7251,7 +7353,9 @@
    "subcategorySlug": "electric-chain-hoists",
    "shortDescription": "The IND First Choice 1 Ton Electric Chain Hoist with Electric Trolley is built for efficiency, durability, and safe lifting in demanding industrial environments.",
    "description": "The IND First Choice 1 Ton Electric Chain Hoist with Electric Trolley is built for efficiency, durability, and safe lifting in demanding industrial environments. Powered by a 2HP three-phase motor, this hoist supports a lifting capacity of 1 ton with a safe load range of 500–1000 kg. The 10mm thick alloy steel load chain and single fall mechanism ensure secure operation with minimal wear. With a 6-meter lift height and lifting speed of 6.6 meters per minute, this hoist is ideal for factories, warehouses, and construction sites. The integrated motorized trolley provides smooth horizontal movement across beams",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/electric-chain-hoist-with-electric-trolley-1.webp"
+   ],
    "mrpInr": 200000,
    "sellingPriceInr": 123975,
    "gstRate": 18,
@@ -7494,6 +7598,7 @@
    "shortDescription": "500 Kg Mini Crane (Monkey Lift), Expandable, 65 Kg Frame: from ₹31,620, GST + doorstep delivery included. Monkey crane / building material lift.",
    "description": "500 Kg Mini Crane (Monkey Lift), Expandable, 65 Kg Frame is used to lift building material such as bricks, sand, cement and tiles to upper floors at construction sites. Choose the motor and wire rope length as per your building height. Price includes GST and doorstep delivery. Safety note: Do not lift more than the rated capacity. Never lift people. Do not stand under the load. Installation and use by a trained person only.",
    "images": [
+    "/assets/machinewalah/mini-crane-frame-1.webp",
     "/assets/catalog/ifc-mh-mini-crane-65kg.jpg"
    ],
    "mrpInr": 31620,
@@ -7571,6 +7676,7 @@
    "shortDescription": "800 Kg Mini Crane (Monkey Lift), Heavy Duty, 85 Kg Frame: from ₹38,000, GST + doorstep delivery included. Monkey crane / building material lift.",
    "description": "800 Kg Mini Crane (Monkey Lift), Heavy Duty, 85 Kg Frame is used to lift building material such as bricks, sand, cement and tiles to upper floors at construction sites. Choose the motor and wire rope length as per your building height. Price includes GST and doorstep delivery. Safety note: Do not lift more than the rated capacity. Never lift people. Do not stand under the load. Installation and use by a trained person only.",
    "images": [
+    "/assets/machinewalah/800-kg-welded-type-mini-crane-stand-86-kg-1.webp",
     "/assets/catalog/ifc-mh-mini-crane-85kg.jpg"
    ],
    "mrpInr": 38000,
@@ -7647,7 +7753,9 @@
    "subcategorySlug": "monkey-cranes",
    "shortDescription": "1000 Kg Mini Crane (Monkey Lift), Heavy Duty: from ₹45,000, GST + doorstep delivery included. Monkey crane / building material lift.",
    "description": "1000 Kg Mini Crane (Monkey Lift), Heavy Duty is used to lift building material such as bricks, sand, cement and tiles to upper floors at construction sites. Choose the motor and wire rope length as per your building height. Price includes GST and doorstep delivery. Safety note: Do not lift more than the rated capacity. Never lift people. Do not stand under the load. Installation and use by a trained person only.",
-   "images": [],
+   "images": [
+    "/assets/machinewalah/construction-mini-crane-5-hp-1.webp"
+   ],
    "mrpInr": 45000,
    "sellingPriceInr": 45000,
    "gstRate": 18,

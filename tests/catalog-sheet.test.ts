@@ -72,6 +72,19 @@ describe('product sheet of 2 January 2027', () => {
     await db.delete(products).where(eq(products.sku, 'IFC-PPT'));
     assert.deepEqual(await applyCatalogSheet(), { added: 0, repriced: 0 });
     assert.equal(await get('IFC-PPT'), undefined);
+
+    // A database that got the products before their photos were found
+    const { addMissingPhotos } = await import('../src/db/missing-photos.ts');
+    const setPhotos = (sku: string, images: string[]) => db.update(products).set({ images }).where(eq(products.sku, sku));
+    await setPhotos('MW-GF20', []);
+    await setPhotos('MC500-EX65', ['/assets/catalog/ifc-mh-mini-crane-65kg.jpg']);
+    await setPhotos('MW-PA-500', ['/own.jpg']);
+    assert.deepEqual(await addMissingPhotos(), { updated: 2 });
+    assert.equal((await get('MW-GF20')).images.length, 5);
+    assert.equal((await get('MC500-EX65')).images.length, 2);
+    assert.deepEqual((await get('MW-PA-500')).images, ['/own.jpg']);
+    await setPhotos('MW-GF20', []);
+    assert.deepEqual(await addMissingPhotos(), { updated: 0 });
     fs.rmSync(dir, { recursive: true });
   });
 });
