@@ -12,7 +12,7 @@ describe('product sheet of 2 January 2027', () => {
     const { db } = await import('../src/db/index.ts');
     const { categories, products, siteSettings } = await import('../src/db/schema.ts');
     const { importMachinewalahCatalog } = await import('../src/db/machinewalah-import.ts');
-    const { applyCatalogSheet } = await import('../src/db/catalog-sheet.ts');
+    const { applyCatalogSheet, showChosenDrafts } = await import('../src/db/catalog-sheet.ts');
     const get = async (sku: string) => (await db.select().from(products).where(eq(products.sku, sku)))[0];
 
     const slugs = ['power-tools', 'construction-machinery', 'material-handling', 'winches-and-hoists', 'rigging-hardware', 'additional-categories'];
@@ -57,7 +57,7 @@ describe('product sheet of 2 January 2027', () => {
     const all = await db.select().from(products);
     assert.equal(all.length, 90 + 134 + 1);
     assert.equal(all.some((p) => p.sku.startsWith('TEST')), false);
-    assert.equal(all.filter((p) => !p.isActive).length, 44);
+    assert.equal(all.filter((p) => !p.isActive).length, 41);
     assert.equal(all.filter((p) => p.isActive && p.sellingPriceInr === 0).length, 86); // 87, one was priced above
     for (const p of all.filter((x) => !x.sku.startsWith('OWN'))) {
       assert.ok(p.mrpInr >= p.sellingPriceInr, p.sku);
@@ -85,6 +85,16 @@ describe('product sheet of 2 January 2027', () => {
     assert.deepEqual((await get('MW-PA-500')).images, ['/own.jpg']);
     await setPhotos('MW-GF20', []);
     assert.deepEqual(await addMissingPhotos(), { updated: 0 });
+
+    // A database that got the chosen drafts hidden; hiding one again later lasts
+    const hide = (sku: string) => db.update(products).set({ isActive: false }).where(eq(products.sku, sku));
+    await hide('MC1000');
+    await showChosenDrafts();
+    assert.equal((await get('MC1000')).isActive, true);
+    assert.equal((await get('MW-GF20')).isActive, false);
+    await hide('MC1000');
+    await showChosenDrafts();
+    assert.equal((await get('MC1000')).isActive, false);
     fs.rmSync(dir, { recursive: true });
   });
 });

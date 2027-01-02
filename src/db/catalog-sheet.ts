@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { backupIfDue } from '../lib/backup.ts';
 import { RETURN_NOTE } from '../utils/page-text.ts';
 import { db } from './index.ts';
@@ -135,5 +135,20 @@ export async function applyCatalogSheet(): Promise<{ added: number; repriced: nu
       .insert(siteSettings)
       .values({ key: KEY, value: { source: sheet.source, added: added.map((p) => p.sku), previousPrices } });
     return { added: added.length, repriced: Object.keys(previousPrices).length };
+  });
+}
+
+const SHOW_KEY = 'drafts_shown_2027_01_02';
+
+/** Drafts of the sheet that the owner chose to sell: they have a photo, a price and stock. */
+const SHOWN_DRAFTS = ['IFC-P006', 'MC800-85', 'MC1000'];
+
+/** Shows those drafts on databases that got them hidden. Runs once per database, so the admin can hide them again. */
+export async function showChosenDrafts(): Promise<void> {
+  await db.transaction(async (tx) => {
+    const done = await tx.select().from(siteSettings).where(eq(siteSettings.key, SHOW_KEY)).limit(1);
+    if (done.length > 0) return;
+    await tx.update(products).set({ isActive: true, updatedAt: new Date() }).where(inArray(products.sku, SHOWN_DRAFTS));
+    await tx.insert(siteSettings).values({ key: SHOW_KEY, value: { shown: SHOWN_DRAFTS } });
   });
 }
