@@ -1,0 +1,31 @@
+# MACHINZO KEYS FILE
+# Apni keys = ke theek baad paste karein, phir Ctrl+S se save karein.
+# Uske baad app ki window band karke app dobara kholein.
+# Yeh file kisi ko na bhejein. Yeh password jaisi hai.
+
+# Razorpay (pehle Test Mode ki keys lein, jo rzp_test_ se shuru hoti hain)
+# rzp_live_ wali key daalne par ASLI paisa katega.
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+
+# Delhivery
+# Pickup name bilkul waisa hi likhein jaisa Delhivery mein registered hai.
+DELHIVERY_API_TOKEN=
+DELHIVERY_PICKUP_NAME=
+
+# PhonePe
+# Client ID, Secret aur Version: PhonePe Business dashboard > Developer Settings
+# sandbox = test, asli paisa nahi katega. Asli payment ke liye sandbox ki jagah live likhein.
+PHONEPE_ENV=sandbox
+PHONEPE_CLIENT_ID=
+PHONEPE_CLIENT_SECRET=
+PHONEPE_CLIENT_VERSION=1
+
+# WhatsApp (login code bhejne ke liye)
+# Token, Phone number ID aur Template: Meta Business > WhatsApp. Phone number ID mobile number nahi hota.
+# LANGUAGE bilkul wahi likhein jo template ki hai, jaise en ya en_US.
+WHATSAPP_ACCESS_TOKEN=
+WHATSAPP_PHONE_NUMBER_ID=
+WHATSAPP_OTP_TEMPLATE=
+WHATSAPP_LANGUAGE=en
+WHATSAPP_API_VERSION=v26.0
