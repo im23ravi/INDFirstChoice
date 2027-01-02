@@ -23,6 +23,9 @@ await client.exec(`
   ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_url text DEFAULT '' NOT NULL;
   ALTER TABLE orders ADD COLUMN IF NOT EXISTS credit_note_number text DEFAULT '' NOT NULL;
   ALTER TABLE orders ADD COLUMN IF NOT EXISTS credit_note_date timestamp;
+  ALTER TABLE orders ADD COLUMN IF NOT EXISTS balance_payment_ref text DEFAULT '' NOT NULL;
+  ALTER TABLE orders ADD COLUMN IF NOT EXISTS balance_payment_id text DEFAULT '' NOT NULL;
+  ALTER TABLE orders ADD COLUMN IF NOT EXISTS balance_payment_url text DEFAULT '' NOT NULL;
   ALTER TABLE quotations ADD COLUMN IF NOT EXISTS po_attachment_data text DEFAULT '' NOT NULL;
   ALTER TABLE orders ADD COLUMN IF NOT EXISTS attribution jsonb DEFAULT '{}'::jsonb NOT NULL;
   ALTER TABLE quotations ADD COLUMN IF NOT EXISTS attribution jsonb DEFAULT '{}'::jsonb NOT NULL;

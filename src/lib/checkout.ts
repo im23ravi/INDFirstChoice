@@ -83,7 +83,7 @@ async function post(url: string, body: unknown) {
 
 export type PhonePeStatus =
   | { status: 'paid'; order: Order }
-  | { status: 'pending' | 'failed'; orderNumber: string };
+  | { status: 'pending' | 'failed'; orderNumber: string; balance: boolean };
 
 export const phonePeStatus = (ref: string): Promise<PhonePeStatus> => post('/api/payments/phonepe/status', { ref });
 

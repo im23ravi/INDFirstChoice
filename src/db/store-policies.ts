@@ -97,7 +97,8 @@ An order is confirmed after the payment due at checkout is verified, subject to 
 ## 6. Payment, delivery, cancellation, returns and warranty
 These are explained in the policies linked above. In short:
 - {{codTerms}}
-- Ready stock is dispatched from Kanpur within 24 to 48 hours of order confirmation.
+- {{advanceTerms}}
+- Ready stock is dispatched from Kanpur within 24 to 48 hours after the payment due before dispatch is received.
 - There are no returns for change of mind or wrong selection.
 - Damage, a wrong or defective item and missing parts must be reported within 3 days of delivery.
 - Warranty depends on the product.
@@ -154,7 +155,7 @@ We deliver to serviceable PIN codes across India. All orders are dispatched from
 {{deliveryCharges}} Unloading, special handling, installation and other optional services are not included unless stated. Some remote (out-of-delivery-area) locations may take longer; any extra charge is told to you and needs your approval before dispatch.
 
 ## Dispatch time
-Ready-stock products are normally dispatched within 24 to 48 hours after the order is confirmed and the payment due at checkout is received. Customised products, special orders and products that need preparation have their own dispatch time, which we tell you. Dispatch time and delivery time are different: the delivery time depends on your location and the transporter.
+Ready-stock products are normally dispatched within 24 to 48 hours after the order is confirmed and the payment due before dispatch is received. Customised products, special orders and products that need preparation have their own dispatch time, which we tell you. Dispatch time and delivery time are different: the delivery time depends on your location and the transporter.
 
 ## How we deliver
 Depending on size, weight, location and transport availability, we deliver by:
@@ -302,6 +303,9 @@ We help by phone, WhatsApp, email and video call with operation, installation gu
 Pay online at checkout using the methods shown there, such as UPI, debit and credit cards and net banking. Payments are processed securely by our payment gateway: we never see or store your card details. An order is marked paid only after the gateway confirms the payment to our server.
 
 For orders placed with our team, you may also pay by bank transfer, only to the bank account printed on our quotation or invoice in the name of IND First Choice. We will never ask you to pay a personal account. If in doubt, call us on {{phone}} before paying.
+
+## Advance booking
+{{advanceTerms}}
 
 ## Cash on Delivery
 {{codTerms}}

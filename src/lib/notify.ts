@@ -66,9 +66,16 @@ interface OrderLike {
   items: Array<{ name: string; qty: number }>;
 }
 
+const balanceNote = (o: OrderLike) =>
+  o.paymentMethod === 'cod'
+    ? [`Balance due on delivery: ${inr(o.codBalanceInr)}`]
+    : o.paymentStatus === 'balance_pending'
+      ? [`Advance received: ${inr(o.totalInr - o.codBalanceInr)}`, `Balance to be paid before dispatch: ${inr(o.codBalanceInr)}`]
+      : [];
+
 export function notifyOrderConfirmed(o: OrderLike): void {
   const items = o.items.map((i) => `- ${i.name} x ${i.qty}`);
-  const due = o.paymentMethod === 'cod' ? [`Balance due on delivery: ${inr(o.codBalanceInr)}`] : [];
+  const due = balanceNote(o);
   sendEmail(o.guestEmail, `Order ${o.orderNumber} confirmed`, [
     `Dear ${o.customerName},`,
     '',
@@ -76,12 +83,30 @@ export function notifyOrderConfirmed(o: OrderLike): void {
     ...items,
     `Order total: ${inr(o.totalInr)}`,
     ...due,
+    ...(o.paymentStatus === 'balance_pending' ? ['Pay the balance from My Orders on our website. We dispatch the order after that.'] : []),
   ]);
   void notifyShop(`New order ${o.orderNumber}: ${inr(o.totalInr)}`, [
     `${o.customerName}, ${o.customerPhone}`,
     ...items,
     ...due,
   ]);
+}
+
+export function notifyBalancePayment(o: OrderLike, result: 'recorded' | 'to_refund' | 'check_by_hand'): void {
+  const amount = inr(o.codBalanceInr);
+  if (result === 'recorded') {
+    sendEmail(o.guestEmail, `Payment received for order ${o.orderNumber}`, [
+      `Dear ${o.customerName},`,
+      '',
+      `We received the balance of ${amount}. Your order ${o.orderNumber} is fully paid and will be dispatched soon.`,
+    ]);
+  }
+  const todo = {
+    recorded: 'The order is fully paid and can be dispatched.',
+    to_refund: 'The order was already cancelled, so this money was added to the waiting refund.',
+    check_by_hand: 'This money was not expected: the order was already paid or refunded. Check the payment gateway and refund it there if needed.',
+  }[result];
+  void notifyShop(`Balance received for ${o.orderNumber}: ${amount}`, [`${o.customerName}, ${o.customerPhone}`, todo]);
 }
 
 export function notifyOrderShipped(o: OrderLike): void {

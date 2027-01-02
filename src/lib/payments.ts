@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
-import { and, eq, inArray, ne } from 'drizzle-orm';
+import { and, eq, gt, inArray, ne, or } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { orders } from '../db/schema.ts';
 import type { PaymentDetails } from './checkout.ts';
 import { availableGateways, simulationAllowed, type PaymentGateway } from './gateways.ts';
-import { notifyOrderConfirmed, notifyRefunded } from './notify.ts';
-import { expireOrder, historyEvent, recordPayment, UNPAID_HOLD_MS, UserFacingError, type Order } from './orders.ts';
+import { canPayBalance, isAdvanceOrder } from '../utils/advance.ts';
+import { notifyBalancePayment, notifyOrderConfirmed, notifyRefunded } from './notify.ts';
+import { expireOrder, historyEvent, recordBalancePayment, recordPayment, UNPAID_HOLD_MS, UserFacingError, type Order } from './orders.ts';
 import {
   createPhonePePayment,
   PhonePeError,
@@ -21,9 +22,35 @@ const PENDING_GRACE_MS = 15 * 60_000;
 /** When PhonePe can't be reached, an order is not cancelled before this age, since it may be paid. */
 const UNREACHABLE_LIMIT_MS = 24 * 60 * 60_000;
 
-/** What has to be paid online: the full amount, or the advance on a COD order. */
-export function dueOnline(ord: Pick<Order, 'paymentMethod' | 'totalInr' | 'codBalanceInr'>): number {
-  return ord.paymentMethod === 'cod' ? ord.totalInr - ord.codBalanceInr : ord.totalInr;
+/** An order is paid at once or in two parts: the advance, then the balance. */
+export type PaymentPart = 'first' | 'balance';
+
+/** PhonePe gets its own id for each attempt. The mark tells which part it was for, also when it is paid late. */
+const BALANCE_MARK = '-BAL-';
+
+export function partOfRef(ord: Order, ref: string): PaymentPart {
+  return ref !== '' && (ref === ord.balancePaymentRef || ref.includes(BALANCE_MARK)) ? 'balance' : 'first';
+}
+
+/** What has to be paid online: the full amount, the advance, or the balance of an advance booking. */
+export function dueOnline(ord: Pick<Order, 'paymentMethod' | 'totalInr' | 'codBalanceInr'>, part: PaymentPart = 'first'): number {
+  if (part === 'balance') return ord.codBalanceInr;
+  return ord.paymentMethod === 'cod' || isAdvanceOrder(ord) ? ord.totalInr - ord.codBalanceInr : ord.totalInr;
+}
+
+/** The gateway can send back at most the first payment by itself, because the balance is a payment of its own. */
+export const refundableAtGateway = (ord: Order) => ord.refundAmountInr <= Math.min(ord.advancePaidInr, dueOnline(ord));
+
+/** Records a payment that the gateway has confirmed and tells the customer and the shop, once. */
+export async function recordVerifiedPayment(ord: Order, part: PaymentPart, paymentId: string): Promise<Order> {
+  if (part === 'balance') {
+    const { order, result } = await recordBalancePayment(ord.id, paymentId);
+    if (result !== 'duplicate') notifyBalancePayment(order, result);
+    return order;
+  }
+  const { order, firstTime } = await recordPayment(ord.id, paymentId);
+  if (firstTime && order.orderStatus !== 'cancelled') notifyOrderConfirmed(order);
+  return order;
 }
 
 export function isAwaitingOnlinePayment(ord: Order): boolean {
@@ -39,11 +66,11 @@ function requireGateway(gateway: PaymentGateway) {
 /** Opens a payment at the gateway. `ref` is stored on the order as its payment reference. */
 export async function openPayment(
   gateway: PaymentGateway,
-  p: { orderNumber: string; amountInr: number; holdEndsAt: number; baseUrl: string },
+  p: { orderNumber: string; amountInr: number; holdEndsAt: number; baseUrl: string; part?: PaymentPart },
 ): Promise<{ ref: string; paymentUrl: string; payment: PaymentDetails }> {
   requireGateway(gateway);
   if (gateway === 'razorpay') {
-    const created = await createRazorpayPaymentOrder(p.amountInr, p.orderNumber);
+    const created = await createRazorpayPaymentOrder(p.amountInr, p.part === 'balance' ? `${p.orderNumber}-BAL` : p.orderNumber);
     return {
       ref: created.razorpayOrderId,
       paymentUrl: '',
@@ -51,7 +78,7 @@ export async function openPayment(
     };
   }
   // The random part makes each attempt unique and can't be guessed, because the return page shows the order it belongs to.
-  const id = `${p.orderNumber}-${crypto.randomBytes(6).toString('hex')}`;
+  const id = `${p.orderNumber}${p.part === 'balance' ? BALANCE_MARK : '-'}${crypto.randomBytes(6).toString('hex')}`;
   if (simulationAllowed()) {
     const ref = SIMULATED_PREFIX + id;
     return { ref, paymentUrl: '', payment: phonePeDetails(ref, '', p.amountInr) };
@@ -75,36 +102,46 @@ function phonePeDetails(merchantOrderId: string, redirectUrl: string, amountInr:
 }
 
 /**
- * Payment details for an order that was left unpaid. A second PhonePe attempt starts only after the first one has
+ * Payment details for an order that was left unpaid, or for the balance of an advance booking. A second PhonePe attempt starts only after the first one has
  * failed for good, so a customer can't pay twice. `payment` is null when the order turns out to be paid already.
  */
 export async function resumePayment(ord: Order, baseUrl: string): Promise<{ order: Order; payment: PaymentDetails | null }> {
-  if (!isAwaitingOnlinePayment(ord)) throw new UserFacingError('This order can no longer be paid online.', 409);
+  const part: PaymentPart = canPayBalance(ord) ? 'balance' : 'first';
+  if (part === 'first' && !isAwaitingOnlinePayment(ord)) throw new UserFacingError('This order can no longer be paid online.', 409);
   const gateway = ord.paymentGateway as PaymentGateway;
   requireGateway(gateway);
-  const amountInr = dueOnline(ord);
+  const amountInr = dueOnline(ord, part);
+  const [oldRef, oldUrl] = part === 'balance' ? [ord.balancePaymentRef, ord.balancePaymentUrl] : [ord.razorpayOrderId, ord.paymentUrl];
   // An order placed before the gateway had keys carries a simulated reference that the gateway doesn't know
-  const stale = ord.razorpayOrderId.startsWith(SIMULATED_PREFIX) && !simulationAllowed();
-  if (!stale) {
+  const stale = oldRef.startsWith(SIMULATED_PREFIX) && !simulationAllowed();
+  if (oldRef && !stale) {
     if (gateway === 'razorpay') {
-      return { order: ord, payment: { gateway, amountInr, ...existingPaymentOrder(ord.razorpayOrderId, amountInr) } };
+      return { order: ord, payment: { gateway, amountInr, ...existingPaymentOrder(oldRef, amountInr) } };
     }
-    if (simulationAllowed()) return { order: ord, payment: phonePeDetails(ord.razorpayOrderId, '', amountInr) };
-    const { state, order } = await settlePhonePe(ord, ord.razorpayOrderId);
+    if (simulationAllowed()) return { order: ord, payment: phonePeDetails(oldRef, '', amountInr) };
+    const { state, order } = await settlePhonePe(ord, oldRef);
     if (state === 'COMPLETED') return { order, payment: null };
-    if (state === 'PENDING') return { order, payment: phonePeDetails(ord.razorpayOrderId, ord.paymentUrl, amountInr) };
+    if (state === 'PENDING') return { order, payment: phonePeDetails(oldRef, oldUrl, amountInr) };
   }
   const { ref, paymentUrl, payment } = await openPayment(gateway, {
     orderNumber: ord.orderNumber,
     amountInr,
-    holdEndsAt: ord.createdAt.getTime() + UNPAID_HOLD_MS,
+    holdEndsAt: (part === 'balance' ? Date.now() : ord.createdAt.getTime()) + UNPAID_HOLD_MS,
     baseUrl,
+    part,
   });
   // Two tabs may both get here; only one attempt may be handed out.
   const [updated] = await db
     .update(orders)
-    .set({ razorpayOrderId: ref, paymentUrl, updatedAt: new Date() })
-    .where(and(eq(orders.id, ord.id), eq(orders.razorpayOrderId, ord.razorpayOrderId), eq(orders.orderStatus, 'new')))
+    .set({
+      ...(part === 'balance' ? { balancePaymentRef: ref, balancePaymentUrl: paymentUrl } : { razorpayOrderId: ref, paymentUrl }),
+      updatedAt: new Date(),
+    })
+    .where(
+      part === 'balance'
+        ? and(eq(orders.id, ord.id), eq(orders.balancePaymentRef, oldRef), eq(orders.paymentStatus, 'balance_pending'))
+        : and(eq(orders.id, ord.id), eq(orders.razorpayOrderId, oldRef), eq(orders.orderStatus, 'new')),
+    )
     .returning();
   if (!updated) throw new UserFacingError('This order was changed in another window. Please try again.', 409);
   return { order: updated, payment };
@@ -115,27 +152,24 @@ export async function orderByPhonePeRef(ref: string): Promise<Order | undefined>
   const [ord] = await db
     .select()
     .from(orders)
-    .where(and(eq(orders.razorpayOrderId, ref), eq(orders.paymentGateway, 'phonepe')))
+    .where(and(or(eq(orders.razorpayOrderId, ref), eq(orders.balancePaymentRef, ref)), eq(orders.paymentGateway, 'phonepe')))
     .limit(1);
   return ord;
 }
 
 /** Asks PhonePe for the state of a payment and records it when the money has arrived. Safe to call again. */
 export async function settlePhonePe(ord: Order, ref: string): Promise<{ state: string; order: Order }> {
-  const state = await phonePePaymentState(ref, dueOnline(ord));
+  const part = partOfRef(ord, ref);
+  const state = await phonePePaymentState(ref, dueOnline(ord, part));
   if (state !== 'COMPLETED') return { state, order: ord };
-  const { order, firstTime } = await recordPayment(ord.id, ref);
-  if (firstTime && order.orderStatus !== 'cancelled') notifyOrderConfirmed(order);
-  return { state, order };
+  return { state, order: await recordVerifiedPayment(ord, part, ref) };
 }
 
-export async function settleSimulatedPhonePe(ord: Order): Promise<Order> {
-  if (!simulationAllowed() || !ord.razorpayOrderId.startsWith(SIMULATED_PREFIX)) {
+export async function settleSimulatedPhonePe(ord: Order, ref: string): Promise<Order> {
+  if (!simulationAllowed() || !ref.startsWith(SIMULATED_PREFIX)) {
     throw new UserFacingError('Payment verification failed.');
   }
-  const { order, firstTime } = await recordPayment(ord.id, `pay_test_${crypto.randomBytes(6).toString('hex')}`);
-  if (firstTime && order.orderStatus !== 'cancelled') notifyOrderConfirmed(order);
-  return order;
+  return recordVerifiedPayment(ord, partOfRef(ord, ref), `pay_test_${crypto.randomBytes(6).toString('hex')}`);
 }
 
 // ---------- PhonePe refunds ----------
@@ -215,7 +249,7 @@ export async function handlePhonePeEvent(payload: { merchantOrderId?: unknown; m
   }
   const ref = String(payload.merchantOrderId || '');
   // Found by order number, so that an earlier attempt that is paid late still reaches its order
-  const orderNumber = /^(.+)-[0-9a-f]{12}$/.exec(ref)?.[1];
+  const orderNumber = /^(.+?)(?:-BAL)?-[0-9a-f]{12}$/.exec(ref)?.[1];
   if (!orderNumber) return;
   const [ord] = await db.select().from(orders).where(eq(orders.orderNumber, orderNumber)).limit(1);
   if (ord?.paymentGateway === 'phonepe') await settlePhonePe(ord, ref);
@@ -253,6 +287,22 @@ export async function reconcilePhonePe(): Promise<void> {
         console.error(`PhonePe check failed for ${ord.orderNumber}:`, err);
         if (age > UNREACHABLE_LIMIT_MS) await expireOrder(ord.id, ord.razorpayOrderId);
       }
+    }
+    // An attempt to pay a balance ends at PhonePe after 30 minutes, so older ones need no check
+    const balances = await db
+      .select()
+      .from(orders)
+      .where(
+        and(
+          eq(orders.paymentGateway, 'phonepe'),
+          eq(orders.paymentStatus, 'balance_pending'),
+          ne(orders.balancePaymentRef, ''),
+          gt(orders.updatedAt, new Date(Date.now() - 2 * 60 * 60_000)),
+        ),
+      );
+    for (const ord of balances) {
+      if (ord.balancePaymentRef.startsWith(SIMULATED_PREFIX)) continue;
+      await settlePhonePe(ord, ord.balancePaymentRef).catch((err) => console.error(`PhonePe check failed for ${ord.orderNumber}:`, err));
     }
     const refunds = await db
       .select()

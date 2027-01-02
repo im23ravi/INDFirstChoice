@@ -15,6 +15,7 @@ const CHECKS = 20;
 export function PaymentReturnPage({ paymentRef, onPaid, onNavigate }: PaymentReturnPageProps) {
   const [view, setView] = useState<'checking' | 'pending' | 'failed' | 'error'>('checking');
   const [orderNumber, setOrderNumber] = useState('');
+  const [balance, setBalance] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [round, setRound] = useState(0);
@@ -31,6 +32,7 @@ export function PaymentReturnPage({ paymentRef, onPaid, onNavigate }: PaymentRet
           return;
         }
         setOrderNumber(result.orderNumber);
+        setBalance(result.balance);
         if (result.status === 'failed') setView('failed');
         else if (left > 0) timer = setTimeout(() => check(left - 1), CHECK_EVERY_MS);
         else setView('pending');
@@ -65,9 +67,9 @@ export function PaymentReturnPage({ paymentRef, onPaid, onNavigate }: PaymentRet
     checking: ['Checking your payment', 'Please wait and keep this page open. This can take up to a minute.'],
     pending: [
       'Payment is still being processed',
-      'Do not pay again. PhonePe has not confirmed the payment yet. Your order is confirmed as soon as it does.',
+      'Do not pay again. PhonePe has not confirmed the payment yet. Your order is updated as soon as it does.',
     ],
-    failed: ['Payment was not completed', 'Your items are held for 30 minutes from when you placed the order.'],
+    failed: ['Payment was not completed', balance ? 'Your order is still booked. Try again now, or pay the balance later from My Orders.' : 'Your items are held for 30 minutes from when you placed the order.'],
     error: ['We could not confirm your payment', message],
   }[view];
 
@@ -101,8 +103,8 @@ export function PaymentReturnPage({ paymentRef, onPaid, onNavigate }: PaymentRet
                 Track Order
               </button>
             )}
-            <button type="button" onClick={() => onNavigate({ name: 'cart' })} className={secondary}>
-              Back to Cart
+            <button type="button" onClick={() => onNavigate(balance ? { name: 'account', tab: 'orders' } : { name: 'cart' })} className={secondary}>
+              {balance ? 'My Orders' : 'Back to Cart'}
             </button>
           </div>
         )}

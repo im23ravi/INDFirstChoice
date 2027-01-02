@@ -68,7 +68,7 @@ const DEFAULT_SETTINGS: SiteSettings = {
   supportPhone: DEFAULT_SUPPORT_PHONE,
   whatsappNumber: DEFAULT_WHATSAPP_NUMBER,
   warehouseAddress: '166 B, E-2, KVS, Dada Nagar, Kanpur, Uttar Pradesh, 208022',
-  codEnabled: true,
+  codEnabled: false,
   codMaxOrderInr: 75000,
   freeShippingThresholdInr: 0,
   facebookUrl: 'https://www.facebook.com/share/1KFaDpFWap/',
@@ -890,7 +890,8 @@ export default function App() {
           <PaymentReturnPage
             paymentRef={route.paymentRef}
             onPaid={(order) => {
-              setCart([]);
+              // The cart belongs to the next order when this payment was the balance of an earlier one
+              if (!order.balancePaymentId) setCart([]);
               navigate({ name: 'order-confirmation', order });
             }}
             onNavigate={navigate}

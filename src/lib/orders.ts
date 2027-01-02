@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { and, eq, inArray, lt, ne, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { counters, coupons, orders, products, type OrderItemRecord, type ProductVariant } from '../db/schema.ts';
+import { isAdvanceOrder } from '../utils/advance.ts';
 import { reportPurchase } from './ad-events.ts';
 
 export type Order = typeof orders.$inferSelect;
@@ -203,7 +204,7 @@ export async function receiveReturnedGoods(tx: Tx, ord: Order, condition: 'good'
 
 export function amountReceived(ord: Order): number {
   if (ord.paymentStatus === 'paid') return ord.advancePaidInr || ord.totalInr;
-  if (ord.paymentStatus === 'cod_pending') return ord.advancePaidInr;
+  if (['cod_pending', 'balance_pending'].includes(ord.paymentStatus)) return ord.advancePaidInr;
   if (ord.paymentStatus === 'cod_settled') return ord.totalInr;
   return 0;
 }
@@ -236,7 +237,7 @@ export async function reopenOrder(tx: Tx, ord: Order): Promise<Order> {
   const isCod = ord.paymentMethod === 'cod';
   let paymentStatus: string;
   if (ord.paymentStatus === 'refund_pending') {
-    if (!isCod) paymentStatus = 'paid';
+    if (!isCod) paymentStatus = isAdvanceOrder(ord) && ord.refundAmountInr < ord.totalInr ? 'balance_pending' : 'paid';
     else paymentStatus = ord.refundAmountInr >= ord.totalInr ? 'cod_settled' : 'cod_pending';
   } else if (ord.razorpayOrderId) {
     throw new UserFacingError('The customer never paid for this order, so it cannot be reopened. Create a new order.', 409);
@@ -297,6 +298,12 @@ export async function shipmentPatch(tx: Tx, ord: Order): Promise<Partial<typeof 
   if (['pending', 'cod_advance_pending', 'failed'].includes(ord.paymentStatus) && ['razorpay', 'phonepe', 'cod'].includes(ord.paymentMethod)) {
     throw new UserFacingError('Payment is not received for this order yet. Mark it paid before dispatch.', 409);
   }
+  if (ord.paymentStatus === 'balance_pending') {
+    throw new UserFacingError(
+      `The balance of ₹${ord.codBalanceInr.toLocaleString('en-IN')} is not received yet. This order can be dispatched after full payment.`,
+      409,
+    );
+  }
   if (ord.stockState === 'reserved') await releaseStock(tx, ord.items, { fromReserved: true, to: null });
   return {
     ...(ord.stockState === 'reserved' ? { stockState: 'shipped' } : {}),
@@ -322,7 +329,8 @@ export async function recordPayment(orderId: number, paymentId: string): Promise
     if (!['pending', 'cod_advance_pending', 'failed'].includes(ord.paymentStatus)) return { order: ord, firstTime: false };
 
     const isCod = ord.paymentMethod === 'cod';
-    const received = isCod ? ord.totalInr - ord.codBalanceInr : ord.totalInr;
+    const isAdvance = isAdvanceOrder(ord);
+    const received = isCod || isAdvance ? ord.totalInr - ord.codBalanceInr : ord.totalInr;
 
     // The hold ran out and the stock went back before the money arrived.
     if (ord.orderStatus === 'cancelled') {
@@ -347,18 +355,20 @@ export async function recordPayment(orderId: number, paymentId: string): Promise
     const [paid] = await tx
       .update(orders)
       .set({
-        paymentStatus: isCod ? 'cod_pending' : 'paid',
+        paymentStatus: isCod ? 'cod_pending' : isAdvance ? 'balance_pending' : 'paid',
         orderStatus: ord.orderStatus === 'new' ? 'confirmed' : ord.orderStatus,
         advancePaidInr: received,
         razorpayPaymentId: paymentId,
         trackingHistory: [
           ...ord.trackingHistory,
           historyEvent(
-            isCod ? '10% COD Advance Verified' : 'Payment Verified',
+            isCod ? '10% COD Advance Verified' : isAdvance ? 'Advance Payment Verified' : 'Payment Verified',
             'Online Gateway',
             isCod
               ? `Advance of ₹${received.toLocaleString('en-IN')} received. Remaining ₹${ord.codBalanceInr.toLocaleString('en-IN')} due on delivery.`
-              : 'Payment received. Ready for packing.',
+              : isAdvance
+                ? `Advance of ₹${received.toLocaleString('en-IN')} received. Remaining ₹${ord.codBalanceInr.toLocaleString('en-IN')} to be paid before dispatch.`
+                : 'Payment received. Ready for packing.',
           ),
         ],
         updatedAt: new Date(),
@@ -369,6 +379,43 @@ export async function recordPayment(orderId: number, paymentId: string): Promise
   });
   if (result.firstTime && result.order.orderStatus !== 'cancelled') reportPurchase(result.order);
   return result;
+}
+
+export type BalanceResult = 'recorded' | 'duplicate' | 'to_refund' | 'check_by_hand';
+
+/**
+ * Records the verified second payment of an advance booking. Safe to call twice.
+ * Money that comes after a cancellation joins the waiting refund. When that refund has started, or the balance was
+ * already marked as received, staff have to look at it: 'check_by_hand'.
+ */
+export async function recordBalancePayment(orderId: number, paymentId: string): Promise<{ order: Order; result: BalanceResult }> {
+  return db.transaction(async (tx) => {
+    const ord = await lockOrder(tx, orderId);
+    if (ord.balancePaymentId) return { order: ord, result: 'duplicate' as const };
+    const amount = `₹${ord.codBalanceInr.toLocaleString('en-IN')}`;
+    const [result, patch, title, text] =
+      ord.paymentStatus === 'balance_pending'
+        ? (['recorded', { paymentStatus: 'paid', advancePaidInr: ord.totalInr }, 'Balance Payment Verified', `Balance of ${amount} received. The order is fully paid.`] as const)
+        : ord.paymentStatus === 'refund_pending'
+          ? ([
+              'to_refund',
+              { refundAmountInr: ord.refundAmountInr + ord.codBalanceInr, advancePaidInr: ord.totalInr },
+              'Payment Received After Cancellation',
+              'Refund will be processed.',
+            ] as const)
+          : (['check_by_hand', {}, 'Extra Payment Received', `${amount} was received online. Our team will check it and contact you.`] as const);
+    const [order] = await tx
+      .update(orders)
+      .set({
+        ...patch,
+        balancePaymentId: paymentId,
+        trackingHistory: [...ord.trackingHistory, historyEvent(title, 'Online Gateway', text)],
+        updatedAt: new Date(),
+      })
+      .where(eq(orders.id, ord.id))
+      .returning();
+    return { order, result };
+  });
 }
 
 /** Cancels an unpaid order, unless it was paid or got a new payment attempt since it was looked up. */

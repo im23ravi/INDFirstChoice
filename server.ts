@@ -31,6 +31,7 @@ import { fillTopSelling } from './src/db/top-selling.ts';
 import { applyCategoryPhotos } from './src/db/category-photos.ts';
 import { prepareForAds } from './src/db/ads-ready.ts';
 import { replaceStorePolicies } from './src/db/store-policies.ts';
+import { replaceCodWithAdvance } from './src/db/advance-booking.ts';
 import { importMachinewalahCatalog, removeOldProducts } from './src/db/machinewalah-import.ts';
 import {
   createAdminSessionToken,
@@ -56,6 +57,9 @@ import { verifyPhonePeWebhook } from './src/lib/phonepe.ts';
 import { availableGateways, gatewayMode, paymentMode, phonePeCredentials } from './src/lib/gateways.ts';
 import {
   dueOnline,
+  partOfRef,
+  recordVerifiedPayment,
+  refundableAtGateway,
   handlePhonePeEvent,
   openPayment,
   orderByPhonePeRef,
@@ -82,7 +86,6 @@ import {
   nextSerial,
   pickVariant,
   receiveReturnedGoods,
-  recordPayment,
   redeemCoupon,
   reserveStock,
   shipmentPatch,
@@ -95,7 +98,6 @@ import {
 import {
   emailConfigured,
   notifyOrderCancelled,
-  notifyOrderConfirmed,
   notifyOrderShipped,
   notifyRefunded,
   notifyShop,
@@ -127,6 +129,7 @@ import { adTagsInUse, campaignReport, conversionsApiReady, noteAdIds, readAttrib
 import { buildProductFeed, offerFor, openingVariant } from './src/lib/product-feed.ts';
 import { attributionLabel, itemSku, readAdIds, type AdIds } from './src/utils/ads.ts';
 import { isProduction, isTestMode } from './src/lib/runtime.ts';
+import { advanceSplit } from './src/utils/advance.ts';
 import { unitPrice, validateGstin } from './src/utils/format.ts';
 import type { ProductVariant } from './src/types.ts';
 import { canonicalState, computeOrderGst } from './src/utils/gst.ts';
@@ -248,7 +251,7 @@ async function readBusinessConfig() {
     supportPhone: DEFAULT_SUPPORT_PHONE,
     whatsappNumber: DEFAULT_WHATSAPP_NUMBER,
     warehouseAddress: '166 B, E-2, KVS, Dada Nagar, Kanpur, Uttar Pradesh, 208022',
-    codEnabled: true,
+    codEnabled: false,
     codMaxOrderInr: 75000,
     freeShippingThresholdInr: 0,
     facebookUrl: 'https://www.facebook.com/share/1KFaDpFWap/',
@@ -304,6 +307,7 @@ const orderCreateSchema = z.object({
   couponCode: z.string().max(40).optional().default(''),
   paymentMethod: z.enum(['razorpay', 'phonepe', 'cod']),
   advanceGateway: z.enum(['razorpay', 'phonepe']).optional(), // takes the COD advance
+  payAdvance: z.boolean().optional().default(false), // book with an advance, pay the rest before dispatch
   notes: z.string().max(500).optional().default(''),
 });
 
@@ -349,14 +353,11 @@ async function startServer() {
       const entity = event.payload?.payment?.entity;
       if (event.event === 'payment.captured' && entity?.order_id) {
         const [matched] = await db
-          .select({ id: orders.id })
+          .select()
           .from(orders)
-          .where(eq(orders.razorpayOrderId, entity.order_id))
+          .where(or(eq(orders.razorpayOrderId, entity.order_id), eq(orders.balancePaymentRef, entity.order_id)))
           .limit(1);
-        if (matched && entity.id) {
-          const { order, firstTime } = await recordPayment(matched.id, entity.id);
-          if (firstTime && order.orderStatus !== 'cancelled') notifyOrderConfirmed(order);
-        }
+        if (matched && entity.id) await recordVerifiedPayment(matched, partOfRef(matched, entity.order_id), entity.id);
       }
       res.json({ received: true });
     } catch (err) {
@@ -612,7 +613,7 @@ async function startServer() {
       const orderTotal = Number(req.query['orderTotal'] || 10000);
       const config = await getBusinessConfig();
       const freeThreshold = Number(config['freeShippingThresholdInr'] ?? 0);
-      const codMaxInr = config['codEnabled'] === false ? 0 : Number(config['codMaxOrderInr'] ?? 75000);
+      const codMaxInr = !config['codEnabled'] ? 0 : Number(config['codMaxOrderInr'] ?? 75000);
       const result = await checkPinServiceability(pin, weightKg, orderTotal, freeThreshold, codMaxInr);
       res.json(result);
     } catch (err) {
@@ -656,7 +657,7 @@ async function startServer() {
       }
       const data = parsed.data;
       const config = await getBusinessConfig();
-      const codEnabled = Boolean(config['codEnabled'] ?? true);
+      const codEnabled = Boolean(config['codEnabled']);
       const codMax = Number(config['codMaxOrderInr'] ?? 75000);
       const freeThreshold = Number(config['freeShippingThresholdInr'] ?? 0);
 
@@ -763,8 +764,12 @@ async function startServer() {
       const orderNumber = newReference('IFC');
 
       const isCod = data.paymentMethod === 'cod';
-      const codAdvanceInr = isCod ? Math.round(totalInr * 0.1) : totalInr;
-      const codBalanceInr = isCod ? Math.max(0, totalInr - codAdvanceInr) : 0;
+      const split = data.payAdvance && !isCod ? advanceSplit(config, totalInr) : null;
+      if (data.payAdvance && !isCod && !split) {
+        throw new UserFacingError('This order has to be paid in full. Please reload the page and choose full payment.');
+      }
+      const codAdvanceInr = isCod ? Math.round(totalInr * 0.1) : (split?.advanceInr ?? totalInr);
+      const codBalanceInr = totalInr - codAdvanceInr;
 
       const gateway = data.paymentMethod === 'cod' ? (data.advanceGateway ?? gateways[0]) : data.paymentMethod;
       const { ref, paymentUrl, payment } = await openPayment(gateway, {
@@ -811,7 +816,9 @@ async function startServer() {
               `${data.shippingAddress.city}, ${data.shippingAddress.state}`,
               isCod
                 ? `Awaiting mandatory 10% COD advance payment (₹${codAdvanceInr.toLocaleString('en-IN')}). Remaining ₹${codBalanceInr.toLocaleString('en-IN')} payable on delivery.`
-                : 'Order initialized. Awaiting online payment verification.',
+                : split
+                  ? `Awaiting the ${split.percent}% advance (₹${codAdvanceInr.toLocaleString('en-IN')}). Remaining ₹${codBalanceInr.toLocaleString('en-IN')} to be paid before dispatch.`
+                  : 'Order initialized. Awaiting online payment verification.',
             ),
           ],
           notes: data.notes,
@@ -841,26 +848,28 @@ async function startServer() {
         return;
       }
       const [existing] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+      const ref = String(req.body?.razorpayOrderId || '');
       // The signature must belong to this order's own Razorpay order, so one payment can't confirm another order.
       if (
         !existing ||
         existing.paymentGateway !== 'razorpay' ||
-        req.body?.razorpayOrderId !== existing.razorpayOrderId ||
-        !verifyRazorpayPaymentSignature(existing.razorpayOrderId, paymentId, signature)
+        !ref ||
+        ![existing.razorpayOrderId, existing.balancePaymentRef].includes(ref) ||
+        !verifyRazorpayPaymentSignature(ref, paymentId, signature)
       ) {
         res.status(400).json({ error: 'Payment verification failed.' });
         return;
       }
-      if (!(await ensurePaymentCaptured(paymentId, existing.razorpayOrderId, dueOnline(existing)))) {
+      const part = partOfRef(existing, ref);
+      if (!(await ensurePaymentCaptured(paymentId, ref, dueOnline(existing, part)))) {
         res.status(400).json({ error: 'Payment is not completed yet. If money was deducted, it will be confirmed shortly.' });
         return;
       }
-      const { order, firstTime } = await recordPayment(orderId, paymentId);
+      const order = await recordVerifiedPayment(existing, part, paymentId);
       if (order.orderStatus === 'cancelled') {
-        res.status(409).json({ error: 'This order had already expired. Your payment will be refunded.' });
+        res.status(409).json({ error: 'This order was already cancelled or had expired. Your payment will be refunded.' });
         return;
       }
-      if (firstTime) notifyOrderConfirmed(order);
       res.json({ verified: true, order });
     } catch (err) {
       sendError(res, err, 'Payment verification failed. If money was deducted, please contact support.');
@@ -870,22 +879,25 @@ async function startServer() {
   // Called by the page the customer comes back to from PhonePe
   app.post('/api/payments/phonepe/status', rateLimit(120, 60_000), async (req, res) => {
     try {
-      const existing = await orderByPhonePeRef(String(req.body?.ref || ''));
+      const ref = String(req.body?.ref || '');
+      const existing = await orderByPhonePeRef(ref);
       if (!existing) throw new UserFacingError('Payment not found.', 404);
+      const part = partOfRef(existing, ref);
+      const recorded = part === 'balance' ? existing.balancePaymentId : existing.razorpayPaymentId;
       let order = existing;
       let state = 'COMPLETED';
-      if (req.body?.simulate === true) order = await settleSimulatedPhonePe(existing);
-      else if (!existing.razorpayPaymentId) ({ order, state } = await settlePhonePe(existing, existing.razorpayOrderId));
+      if (req.body?.simulate === true) order = await settleSimulatedPhonePe(existing, ref);
+      else if (!recorded) ({ order, state } = await settlePhonePe(existing, ref));
       if (order.orderStatus === 'cancelled') {
         throw new UserFacingError(
           order.razorpayPaymentId
-            ? 'This order had already expired. Your payment will be refunded.'
+            ? 'This order was already cancelled or had expired. Your payment will be refunded.'
             : 'This order has expired. Please place it again.',
           409,
         );
       }
       if (state === 'COMPLETED') res.json({ status: 'paid', order });
-      else res.json({ status: state === 'PENDING' ? 'pending' : 'failed', orderNumber: order.orderNumber });
+      else res.json({ status: state === 'PENDING' ? 'pending' : 'failed', orderNumber: order.orderNumber, balance: part === 'balance' });
     } catch (err) {
       sendError(res, err, 'We could not check your payment. If money was deducted, it will be confirmed shortly.');
     }
@@ -1710,6 +1722,7 @@ async function startServer() {
       let deliveredOrders = 0;
       let returnOrders = 0;
       let paidOnlineRevenue = 0;
+      let balancePendingAmount = 0; // rest of advance bookings, due before dispatch
       let codPendingAmount = 0;
       let codSettledAmount = 0;
 
@@ -1728,6 +1741,10 @@ async function startServer() {
         if (ord.orderStatus === 'delivered') deliveredOrders += 1;
         if (['return_requested', 'returned'].includes(ord.orderStatus)) returnOrders += 1;
         if (ord.paymentStatus === 'paid') paidOnlineRevenue += ord.totalInr;
+        if (ord.paymentStatus === 'balance_pending') {
+          paidOnlineRevenue += ord.advancePaidInr;
+          balancePendingAmount += ord.codBalanceInr;
+        }
         if (ord.paymentStatus === 'cod_pending') {
           paidOnlineRevenue += ord.advancePaidInr || 0;
           codPendingAmount += ord.codBalanceInr > 0 ? ord.codBalanceInr : ord.totalInr;
@@ -1757,6 +1774,7 @@ async function startServer() {
           grossProfit: seesOrders && seesCost ? Math.max(0, totalRevenue - totalCost) : 0,
           lowStockCount: lowStockProducts.length,
           paidOnlineRevenue: seesOrders ? paidOnlineRevenue : 0,
+          balancePendingAmount: seesOrders ? balancePendingAmount : 0,
           codPendingAmount: seesOrders ? codPendingAmount : 0,
           codSettledAmount: seesOrders ? codSettledAmount : 0,
         },
@@ -2723,6 +2741,14 @@ async function startServer() {
               paymentStatus,
               ...(isCod ? {} : { advancePaidInr: ord.totalInr }),
               ...(ord.orderStatus === 'new' ? { orderStatus: 'confirmed' } : {}),
+              ...(ord.paymentStatus === 'balance_pending'
+                ? {
+                    trackingHistory: [
+                      ...ord.trackingHistory,
+                      historyEvent('Balance Received', 'Accounts', `Balance of ₹${ord.codBalanceInr.toLocaleString('en-IN')} received. The order is fully paid.`),
+                    ],
+                  }
+                : {}),
               updatedAt: new Date(),
             })
             .where(eq(orders.id, id))
@@ -2971,7 +2997,7 @@ async function startServer() {
           phonePeCredentials() !== null &&
           ord.razorpayPaymentId !== '' &&
           !ord.razorpayPaymentId.startsWith('pay_test_') &&
-          ord.refundAmountInr <= ord.advancePaidInr;
+          refundableAtGateway(ord);
         if (throughPhonePe) {
           const refunding = await refundThroughPhonePe(ord);
           await logAudit(
@@ -2988,8 +3014,11 @@ async function startServer() {
 
       // COD balance collected in cash can't go back through Razorpay, only the online part can.
       // A typed reference means the admin already paid it back another way.
-      const online = !reference && canRefundOnline(ord.razorpayPaymentId) && ord.refundAmountInr <= ord.advancePaidInr;
+      const online = !reference && canRefundOnline(ord.razorpayPaymentId) && refundableAtGateway(ord);
       if (!online && reference.length < 4) {
+        if (ord.balancePaymentId) {
+          throw new UserFacingError('This order was paid in two parts. Refund both payments in the payment gateway dashboard, or by bank or UPI, then enter the reference number here.');
+        }
         throw new UserFacingError('Send the refund by bank or UPI, then enter its reference number here.');
       }
 
@@ -3676,6 +3705,13 @@ async function startServer() {
         res.status(400).json({ error: ads.problem });
         return;
       }
+      if (
+        ('advancePercent' in body && !(Number.isInteger(body['advancePercent']) && Number(body['advancePercent']) >= 1 && Number(body['advancePercent']) <= 99)) ||
+        ('advanceAboveInr' in body && !(Number.isInteger(body['advanceAboveInr']) && Number(body['advanceAboveInr']) >= 0))
+      ) {
+        res.status(400).json({ error: 'Advance booking: enter a percentage from 1 to 99 and an order amount of 0 or more.' });
+        return;
+      }
       const next = { ...current, ...body, ...socialPatch, ...ads.patch };
       await db
         .insert(siteSettings)
@@ -4174,6 +4210,7 @@ async function startServer() {
     await removeSampleTicket();
     await prepareForAds();
     await replaceStorePolicies();
+    await replaceCodWithAdvance();
   } catch (err) {
     console.error('Catalog setup failed:', err);
   }
