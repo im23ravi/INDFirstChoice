@@ -269,7 +269,7 @@ export function ProductDetailPage({
   const whatsappHref = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
     `Hello IND First Choice, I would like a quote/details for ${product.name} (SKU: ${product.sku}, Model: ${product.modelNumber}).`,
   )}`;
-  const currentImg = product.images[selectedImageIdx] || product.images[0] || '/src/assets/images/cat_power_tools_1797526951614.jpg';
+  const currentImg = product.images[selectedImageIdx] || product.images[0] || '/assets/og-ind-first-choice.jpg';
 
   return (
     <div className="bg-white">
@@ -623,10 +623,12 @@ export function ProductDetailPage({
                   <td className="bg-[#F5F6F8] px-3 py-2 font-semibold text-neutral-600">HSN / GST</td>
                   <td className="px-3 py-2 font-mono text-[#101419]">{product.hsnCode} ({product.gstRate}%)</td>
                 </tr>
-                <tr>
-                  <td className="bg-[#F5F6F8] px-3 py-2 font-semibold text-neutral-600">Net Weight</td>
-                  <td className="px-3 py-2 font-mono text-[#101419]">{product.weightKg} kg</td>
-                </tr>
+                {product.weightKg > 0 && (
+                  <tr>
+                    <td className="bg-[#F5F6F8] px-3 py-2 font-semibold text-neutral-600">Net Weight</td>
+                    <td className="px-3 py-2 font-mono text-[#101419]">{product.weightKg} kg</td>
+                  </tr>
+                )}
                 {product.specs.slice(0, 5).map((s, idx) => (
                   <tr key={idx}>
                     <td className="bg-[#F5F6F8] px-3 py-2 font-semibold text-neutral-600">{s.key}</td>

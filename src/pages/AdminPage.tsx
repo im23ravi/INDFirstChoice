@@ -2598,7 +2598,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                           <td className="p-3">
                             <div className="flex items-center gap-3">
                               <img
-                                src={p.images[0] || '/src/assets/images/cat_power_tools_1797526951614.jpg'}
+                                src={p.images[0] || '/assets/og-ind-first-choice.jpg'}
                                 alt={p.name}
                                 className="h-10 w-10 rounded object-contain bg-[#F5F6F8] border border-neutral-200 shrink-0"
                               />

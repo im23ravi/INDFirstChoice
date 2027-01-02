@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { describe, it } from 'node:test';
+import { eq } from 'drizzle-orm';
+import { useTestDatabase } from './database.ts';
+
+describe('product sheet of 2 January 2027', () => {
+  it('adds what is missing and sets prices, once, without touching stock or own products', async () => {
+    const dir = fs.mkdtempSync('/tmp/catalog-sheet-');
+    process.env['BACKUP_DIR'] = dir;
+    await useTestDatabase();
+    const { db } = await import('../src/db/index.ts');
+    const { categories, products, siteSettings } = await import('../src/db/schema.ts');
+    const { importMachinewalahCatalog } = await import('../src/db/machinewalah-import.ts');
+    const { applyCatalogSheet } = await import('../src/db/catalog-sheet.ts');
+    const get = async (sku: string) => (await db.select().from(products).where(eq(products.sku, sku)))[0];
+
+    const slugs = ['power-tools', 'construction-machinery', 'material-handling', 'winches-and-hoists', 'rigging-hardware', 'additional-categories'];
+    await db.insert(categories).values(slugs.map((slug) => ({ name: slug, slug, description: '', imageUrl: '' })) as never);
+    await importMachinewalahCatalog();
+
+    // What the admin may have done since: new prices, stock, an own option, own products, a deleted one
+    const before = await get('IFC-P078');
+    const own = { id: 'own', label: 'Own', skuSuffix: 'OWN', priceDeltaInr: 500, stock: 3 };
+    await db
+      .update(products)
+      .set({
+        sellingPriceInr: before.sellingPriceInr + 1000,
+        stockAvailable: 7,
+        images: ['/own.jpg'],
+        variants: [...before.variants.slice(1).map((v) => ({ ...v, stock: 2 })), own],
+      })
+      .where(eq(products.sku, 'IFC-P078'));
+    const { id: _id, ...copy } = before;
+    await db.insert(products).values([
+      { ...copy, sku: 'OWN-1', slug: 'own-1', sellingPriceInr: 5 },
+      { ...copy, sku: 'IFC-CPB', slug: 'own-2', name: 'Priced by admin', sellingPriceInr: 5 },
+    ]);
+    await db.delete(products).where(eq(products.sku, 'IFC-P001'));
+    const untouched = await get('IFC-P022');
+
+    assert.deepEqual(await applyCatalogSheet(), { added: 134, repriced: 1 });
+
+    const after = await get('IFC-P078');
+    assert.equal(after.name, 'Tamping Rammer – Electric & Petrol');
+    assert.equal(after.sellingPriceInr, before.sellingPriceInr);
+    assert.deepEqual(after.images, ['/own.jpg']);
+    assert.equal(after.stockAvailable, 7 + before.variants[0].stock);
+    assert.equal(after.variants.length, before.variants.length + 1);
+    assert.equal(after.variants.find((v) => v.id === 'own')?.priceDeltaInr, 1500);
+    assert.equal(after.variants.find((v) => v.skuSuffix === before.variants[1].skuSuffix)?.stock, 2);
+    assert.equal((await get('OWN-1')).sellingPriceInr, 5);
+    assert.equal((await get('IFC-CPB')).sellingPriceInr, 5);
+    assert.ok(await get('IFC-P001'));
+    assert.deepEqual(await get('IFC-P022'), untouched);
+
+    const all = await db.select().from(products);
+    assert.equal(all.length, 90 + 134 + 1);
+    assert.equal(all.some((p) => p.sku.startsWith('TEST')), false);
+    assert.equal(all.filter((p) => !p.isActive).length, 44);
+    assert.equal(all.filter((p) => p.isActive && p.sellingPriceInr === 0).length, 86); // 87, one was priced above
+    for (const p of all.filter((x) => !x.sku.startsWith('OWN'))) {
+      assert.ok(p.mrpInr >= p.sellingPriceInr, p.sku);
+      if (p.isActive && p.images[0] !== '/own.jpg') assert.ok(p.images.length > 0, p.sku);
+      for (const image of p.images.filter((i) => i !== '/own.jpg')) assert.ok(fs.existsSync(`public${image}`), image);
+    }
+
+    const [log] = await db.select().from(siteSettings).where(eq(siteSettings.key, 'catalog_sheet_2027_01_02'));
+    const previous = (log.value as { previousPrices: Record<string, { sellingPriceInr: number }> }).previousPrices;
+    assert.equal(previous['IFC-P078'].sellingPriceInr, before.sellingPriceInr + 1000);
+
+    await db.delete(products).where(eq(products.sku, 'IFC-PPT'));
+    assert.deepEqual(await applyCatalogSheet(), { added: 0, repriced: 0 });
+    assert.equal(await get('IFC-PPT'), undefined);
+    fs.rmSync(dir, { recursive: true });
+  });
+});
