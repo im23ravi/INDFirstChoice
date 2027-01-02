@@ -30,6 +30,7 @@ import { removeSampleOrders, removeSampleTicket } from './src/db/sample-cleanup.
 import { fillTopSelling } from './src/db/top-selling.ts';
 import { applyCategoryPhotos } from './src/db/category-photos.ts';
 import { prepareForAds } from './src/db/ads-ready.ts';
+import { replaceStorePolicies } from './src/db/store-policies.ts';
 import { importMachinewalahCatalog, removeOldProducts } from './src/db/machinewalah-import.ts';
 import {
   createAdminSessionToken,
@@ -140,6 +141,7 @@ import { liveSiteProblems } from './src/lib/startup-check.ts';
 import { csvCell, plainCell } from './src/utils/csv.ts';
 import { encodeOrderMetaNotes } from './src/utils/challan.ts';
 import { DEFAULT_SUPPORT_EMAIL, DEFAULT_SUPPORT_PHONE, DEFAULT_WHATSAPP_NUMBER } from './src/utils/contact.ts';
+import { fillDetails, isBuiltInPage, isReservedSlug, plainPageText, slugFromTitle } from './src/utils/page-text.ts';
 
 dotenv.config();
 
@@ -1897,6 +1899,7 @@ async function startServer() {
           ...(b.weightKg !== undefined ? { weightKg: Number(b.weightKg) } : {}),
           ...(b.dimensions !== undefined ? { dimensions: String(b.dimensions) } : {}),
           ...(b.warrantyInfo !== undefined ? { warrantyInfo: String(b.warrantyInfo) } : b.warrantySummary !== undefined ? { warrantyInfo: String(b.warrantySummary) } : {}),
+          ...(b.returnPolicyInfo !== undefined ? { returnPolicyInfo: String(b.returnPolicyInfo).trim() } : {}),
           ...(Array.isArray(b.variants) ? { variants: cleanVariants(b.variants) } : {}),
           ...(Array.isArray(b.specs) ? { specs: b.specs } : {}),
           ...(Array.isArray(b.features) ? { features: b.features } : {}),
@@ -3310,26 +3313,62 @@ async function startServer() {
     }
   });
 
+  const pageFields = z.object({
+    title: z.string().trim().min(2, 'Enter a page title.').max(120, 'The title is too long.'),
+    content: z.string().trim().min(1, 'Write the page text.').max(60_000, 'The page text is too long.'),
+    metaTitle: z.string().trim().max(120).optional().default(''),
+    metaDescription: z.string().trim().max(260).optional().default(''),
+  });
+
+  app.post('/api/admin/cms', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const parsed = pageFields.extend({ slug: z.string().trim().optional().default('') }).safeParse(req.body);
+      if (!parsed.success) throw new UserFacingError(parsed.error.issues[0].message, 400);
+      const { slug: typed, ...page } = parsed.data;
+      const slug = slugFromTitle(typed || page.title);
+      if (!slug) throw new UserFacingError('Write the page address in English letters, such as bulk-terms.', 400);
+      if (isReservedSlug(slug)) throw new UserFacingError(`The address /${slug} is already used by the store. Choose another one.`, 409);
+      const [created] = await db.insert(cmsPages).values({ slug, ...page }).onConflictDoNothing().returning();
+      if (!created) throw new UserFacingError(`A page with the address /${slug} already exists.`, 409);
+      await logAudit(req.authCtx!.email, 'CREATE_CMS', 'cms_page', slug, page.title);
+      res.status(201).json({ page: created });
+    } catch (err) {
+      sendError(res, err, 'Unable to add this page.');
+    }
+  });
+
   app.put('/api/admin/cms/:id', requireAdmin, async (req: AuthRequest, res) => {
     try {
+      const parsed = pageFields.safeParse(req.body);
+      if (!parsed.success) throw new UserFacingError(parsed.error.issues[0].message, 400);
       const id = Number(req.params['id']);
-      const b = req.body;
+      const [current] = await db.select().from(cmsPages).where(eq(cmsPages.id, id)).limit(1);
+      if (!current) throw new UserFacingError('This page no longer exists.', 404);
+      // Customers see this date as "Last updated", so search texts alone don't change it
+      const textChanged = current.title !== parsed.data.title || current.content !== parsed.data.content;
       const [updated] = await db
         .update(cmsPages)
-        .set({
-          title: String(b.title),
-          content: String(b.content),
-          metaTitle: String(b.metaTitle || ''),
-          metaDescription: String(b.metaDescription || ''),
-          updatedAt: new Date(),
-        })
+        .set({ ...parsed.data, ...(textChanged ? { updatedAt: new Date() } : {}) })
         .where(eq(cmsPages.id, id))
         .returning();
       await logAudit(req.authCtx!.email, 'UPDATE_CMS', 'cms_page', updated.slug, updated.title);
       res.json({ page: updated });
     } catch (err) {
-      console.error('CMS update error:', err);
-      res.status(400).json({ error: 'Unable to update page.' });
+      sendError(res, err, 'Unable to update page.');
+    }
+  });
+
+  app.delete('/api/admin/cms/:id', requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params['id']);
+      const [page] = await db.select().from(cmsPages).where(eq(cmsPages.id, id)).limit(1);
+      if (!page) throw new UserFacingError('This page no longer exists.', 404);
+      if (isBuiltInPage(page.slug)) throw new UserFacingError('The store links to this page, so it can be edited but not deleted.', 409);
+      await db.delete(cmsPages).where(eq(cmsPages.id, id));
+      await logAudit(req.authCtx!.email, 'DELETE_CMS', 'cms_page', page.slug, page.title);
+      res.json({ deleted: page.slug });
+    } catch (err) {
+      sendError(res, err, 'Unable to delete this page.');
     }
   });
 
@@ -3762,10 +3801,11 @@ async function startServer() {
   // Auto-fill missing SEO Title & Meta Description for products and CMS pages
   app.post('/api/admin/seo/autofill', requireAdmin, async (req: AuthRequest, res) => {
     try {
-      const [allProds, allCats, allCms] = await Promise.all([
+      const [allProds, allCats, allCms, config] = await Promise.all([
         db.select().from(products),
         db.select().from(categories),
         db.select().from(cmsPages),
+        getBusinessConfig(),
       ]);
       const catMap = new Map(allCats.map((c) => [c.id, c.name]));
       let updatedProducts = 0;
@@ -3794,13 +3834,12 @@ async function startServer() {
         const needsTitle = !pg.metaTitle || pg.metaTitle.trim().length < 10;
         const needsDesc = !pg.metaDescription || pg.metaDescription.trim().length < 40;
         if (!needsTitle && !needsDesc) continue;
-        const plainExcerpt = pg.content.replace(/\s+/g, ' ').trim().slice(0, 150);
+        const plainExcerpt = plainPageText(fillDetails(pg.content, config)).slice(0, 150);
         await db
           .update(cmsPages)
           .set({
             metaTitle: needsTitle ? `${pg.title} | IND First Choice`.slice(0, 60) : pg.metaTitle,
             metaDescription: needsDesc ? plainExcerpt || `${pg.title} — IND First Choice India industrial machinery.` : pg.metaDescription,
-            updatedAt: new Date(),
           })
           .where(eq(cmsPages.id, pg.id));
         updatedCms++;
@@ -4006,7 +4045,8 @@ async function startServer() {
         if (rows[0]) {
           const pg = rows[0];
           title = pg.metaTitle || `${pg.title} | IND First Choice`;
-          desc = (pg.metaDescription || desc).slice(0, 160);
+          const pageText = fillDetails(pg.content, await getBusinessConfig());
+          desc = (pg.metaDescription || plainPageText(pageText)).slice(0, 160);
           extraLdBlocks.push(
             makeBreadcrumbLd([
               { name: 'Home', path: '/' },
@@ -4014,7 +4054,7 @@ async function startServer() {
             ]),
           );
           if (slug === 'faq') {
-            const blocks = pg.content
+            const blocks = pageText
               .split(/\n{2,}/)
               .map((b) => b.trim())
               .filter(Boolean);
@@ -4133,6 +4173,7 @@ async function startServer() {
     await removeSampleOrders();
     await removeSampleTicket();
     await prepareForAds();
+    await replaceStorePolicies();
   } catch (err) {
     console.error('Catalog setup failed:', err);
   }

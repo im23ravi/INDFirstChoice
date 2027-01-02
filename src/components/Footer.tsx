@@ -1,19 +1,21 @@
 import { useState } from 'react';
 import { MessageCircle } from 'lucide-react';
-import type { Category, SiteSettings, ViewRoute } from '../types.ts';
+import type { Category, CmsPage, SiteSettings, ViewRoute } from '../types.ts';
 import { MachinzoLogo } from './MachinzoLogo.tsx';
 import { SocialLinks } from './SocialLinks.tsx';
 import { DEFAULT_WHATSAPP_NUMBER, telHref } from '../utils/contact.ts';
+import { footerPages } from '../utils/page-text.ts';
 
 interface FooterProps {
   categories: Category[];
+  pages: CmsPage[];
   settings: SiteSettings;
   onNavigate: (route: ViewRoute) => void;
   /** Missing while no ad tracking is set up, because then there is nothing to choose. */
   onOpenAdChoices?: () => void;
 }
 
-export function Footer({ categories, settings, onNavigate, onOpenAdChoices }: FooterProps) {
+export function Footer({ categories, pages, settings, onNavigate, onOpenAdChoices }: FooterProps) {
   const [email, setEmail] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
 
@@ -145,12 +147,13 @@ export function Footer({ categories, settings, onNavigate, onOpenAdChoices }: Fo
             <ul className="space-y-2">
               <li><button type="button" onClick={() => onNavigate({ name: 'cms', slug: 'about-us' })} className="hover:text-[#FFC107] cursor-pointer">About Us</button></li>
               <li><button type="button" onClick={() => onNavigate({ name: 'cms', slug: 'contact-us' })} className="hover:text-[#FFC107] cursor-pointer">Contact Us</button></li>
-              <li><button type="button" onClick={() => onNavigate({ name: 'cms', slug: 'shipping-policy' })} className="hover:text-[#FFC107] cursor-pointer">Shipping Policy</button></li>
-              <li><button type="button" onClick={() => onNavigate({ name: 'cms', slug: 'cancellation-policy' })} className="hover:text-[#FFC107] cursor-pointer">Cancellation Policy</button></li>
-              <li><button type="button" onClick={() => onNavigate({ name: 'cms', slug: 'return-policy' })} className="hover:text-[#FFC107] cursor-pointer">Return & Refund Policy</button></li>
-              <li><button type="button" onClick={() => onNavigate({ name: 'cms', slug: 'warranty-policy' })} className="hover:text-[#FFC107] cursor-pointer">Warranty Policy</button></li>
-              <li><button type="button" onClick={() => onNavigate({ name: 'cms', slug: 'privacy-policy' })} className="hover:text-[#FFC107] cursor-pointer">Privacy Policy</button></li>
-              <li><button type="button" onClick={() => onNavigate({ name: 'cms', slug: 'terms-conditions' })} className="hover:text-[#FFC107] cursor-pointer">Terms & Conditions</button></li>
+              {footerPages(pages).map((page) => (
+                <li key={page.slug}>
+                  <button type="button" onClick={() => onNavigate({ name: 'cms', slug: page.slug })} className="text-left hover:text-[#FFC107] cursor-pointer">
+                    {page.title}
+                  </button>
+                </li>
+              ))}
               {onOpenAdChoices && (
                 <li><button type="button" onClick={onOpenAdChoices} className="hover:text-[#FFC107] cursor-pointer">Ad &amp; Cookie Choices</button></li>
               )}

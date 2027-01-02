@@ -4,8 +4,10 @@ import type { Brand, Category, CmsPage, SiteSettings, ViewRoute } from '../types
 import { formatINR } from '../utils/format.ts';
 import { revealOnScroll } from '../utils/motion.ts';
 import { optionalAuthFetch } from '../lib/firebase.ts';
+import { PageText } from '../components/PageText.tsx';
 import { SocialLinks } from '../components/SocialLinks.tsx';
 import { telHref } from '../utils/contact.ts';
+import { showsUpdateDate } from '../utils/page-text.ts';
 
 export function AllCategoriesPage({
   categories,
@@ -345,7 +347,7 @@ export function SupportPage({ settings }: { settings: SiteSettings }) {
   );
 }
 
-export function CmsContentPage({ page, onNavigate }: { page?: CmsPage; slug: string; onNavigate: (r: ViewRoute) => void }) {
+export function CmsContentPage({ page, settings, onNavigate }: { page?: CmsPage; settings: SiteSettings; onNavigate: (r: ViewRoute) => void }) {
   return (
     <div className="bg-white min-h-screen py-12">
       <div className="mx-auto max-w-4xl px-4 lg:px-8 space-y-6">
@@ -357,11 +359,18 @@ export function CmsContentPage({ page, onNavigate }: { page?: CmsPage; slug: str
           <h1 className="mt-2 text-3xl font-extrabold text-[#101419]">
             {page?.title || 'Page not found'}
           </h1>
+          {page && showsUpdateDate(page.slug) && (
+            <p className="mt-2 text-xs text-neutral-500">
+              Last updated {new Date(page.updatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}
+            </p>
+          )}
         </div>
 
-        <div className="space-y-4 text-sm text-neutral-700 leading-relaxed whitespace-pre-line">
-          {page?.content || 'This page does not exist or has moved. Browse the catalog or contact support for help.'}
-        </div>
+        <PageText
+          text={page?.content || 'This page does not exist or has moved. Browse the catalog or contact support for help.'}
+          settings={settings}
+          onNavigate={onNavigate}
+        />
 
         <div className="pt-6 border-t border-neutral-200 flex gap-3">
           <button type="button" onClick={() => onNavigate({ name: 'catalog' })} className="rounded-lg bg-[#FFC107] px-5 py-2.5 text-xs font-extrabold text-[#101419] cursor-pointer">

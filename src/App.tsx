@@ -58,6 +58,7 @@ import { AccountPage } from './pages/AccountPage.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
 import { AllCategoriesPage, BrandsPage, CmsContentPage, SupportPage, TrackOrderPage } from './pages/InfoPages.tsx';
 import { DEFAULT_SUPPORT_EMAIL, DEFAULT_SUPPORT_PHONE, DEFAULT_WHATSAPP_NUMBER } from './utils/contact.ts';
+import { fillDetails, plainPageText } from './utils/page-text.ts';
 
 const DEFAULT_SETTINGS: SiteSettings = {
   brandName: 'IND First Choice',
@@ -83,19 +84,6 @@ function loadLocal<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
-
-const CMS_SLUGS = new Set([
-  'about-us',
-  'contact-us',
-  'faq',
-  'blog-guides',
-  'privacy-policy',
-  'terms-conditions',
-  'cancellation-policy',
-  'shipping-policy',
-  'return-policy',
-  'warranty-policy',
-]);
 
 function getInitialRouteFromUrl(): ViewRoute {
   const rawPath = window.location.pathname.replace(/\/+$/, '') || '/';
@@ -151,7 +139,7 @@ function getInitialRouteFromUrl(): ViewRoute {
   const slug = rawPath.replace(/^\//, '');
   if (slug === 'terms-of-service') return { name: 'cms', slug: 'terms-conditions' };
   // An unknown address shows "Page not found" through the same page component
-  return { name: 'cms', slug: CMS_SLUGS.has(slug) ? slug : 'not-found' };
+  return { name: 'cms', slug };
 }
 
 function routeToPath(route: ViewRoute): string {
@@ -481,8 +469,9 @@ export default function App() {
       applyDynamicSeo({
         ...sharedSeo,
         title: page?.metaTitle || `${page?.title || 'Information'} | IND First Choice`,
-        description: page?.metaDescription || defaultDesc,
+        description: page ? page.metaDescription || plainPageText(fillDetails(page.content, settings)).slice(0, 160) : defaultDesc,
         canonicalPath: `/${route.slug}`,
+        ...(page ? {} : { robots: 'noindex' }),
         breadcrumbs: [
           { name: 'Home', path: '/' },
           { name: page?.title || route.slug, path: `/${route.slug}` },
@@ -955,7 +944,7 @@ export default function App() {
         {route.name === 'cms' && (
           <CmsContentPage
             page={cmsPages.find((p) => p.slug === route.slug)}
-            slug={route.slug}
+            settings={settings}
             onNavigate={navigate}
           />
         )}
@@ -974,6 +963,7 @@ export default function App() {
       {route.name !== 'admin' && (
         <Footer
           categories={categories}
+          pages={cmsPages}
           settings={settings}
           onNavigate={navigate}
           onOpenAdChoices={asksForAds ? () => setAdConsent(null) : undefined}
