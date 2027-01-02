@@ -1,17 +1,28 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  BadgePercent,
   FileText,
   Headphones,
   ShieldCheck,
   Star,
   Truck,
+  Wrench,
 } from 'lucide-react';
 import type { Banner, Brand, Category, Product, Review, ViewRoute } from '../types.ts';
 import { ProductCard } from '../components/ProductCard.tsx';
 import { motionAllowed, revealOnScroll } from '../utils/motion.ts';
 
 const SLIDE_INTERVAL_MS = 5000;
+
+const WHY_CHOOSE_US = [
+  { icon: Truck, title: 'PAN India delivery', text: 'Parcel and freight shipping to serviceable PIN codes' },
+  { icon: FileText, title: 'GST invoice', text: 'B2B invoices with your GSTIN for input tax credit' },
+  { icon: ShieldCheck, title: 'Secure payments', text: 'UPI, cards, net banking and EMI via a trusted gateway' },
+  { icon: Wrench, title: 'Machinery experts', text: 'Help choosing the right capacity and power' },
+  { icon: BadgePercent, title: 'Bulk pricing', text: 'Special prices for contractors and dealers' },
+  { icon: Headphones, title: 'After-sales support', text: 'Warranty claims and spare parts assistance' },
+];
 
 interface HomePageProps {
   categories: Category[];
@@ -485,6 +496,25 @@ export function HomePage({
             </button>
           </div>
         </div>
+      </section>
+
+      {/* Why choose IND First Choice */}
+      <section className="mx-auto max-w-[1440px] px-4 lg:px-8 pb-12">
+        <div className="flex items-center gap-3 mb-6">
+          <span className="h-6 w-1.5 rounded-full bg-[#FFC107]" />
+          <h2 className="text-xl sm:text-2xl font-extrabold text-[#101419]">Why choose IND First Choice</h2>
+        </div>
+        <ul className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-x-5 gap-y-8">
+          {WHY_CHOOSE_US.map(({ icon: Icon, title, text }) => (
+            <li key={title} ref={revealOnScroll}>
+              <span className="grid h-12 w-12 place-items-center rounded-full bg-[#F5F6F8] text-[#101419]">
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <h3 className="mt-3.5 text-sm sm:text-base font-extrabold text-[#101419]">{title}</h3>
+              <p className="mt-1 text-xs sm:text-sm leading-relaxed text-neutral-600">{text}</p>
+            </li>
+          ))}
+        </ul>
       </section>
 
       {/* Shop by Brand: only useful once the store sells more than one */}
