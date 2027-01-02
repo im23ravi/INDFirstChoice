@@ -32,7 +32,7 @@ import { applyCategoryPhotos } from './src/db/category-photos.ts';
 import { prepareForAds } from './src/db/ads-ready.ts';
 import { replaceStorePolicies } from './src/db/store-policies.ts';
 import { replaceCodWithAdvance } from './src/db/advance-booking.ts';
-import { applyCatalogSheet } from './src/db/catalog-sheet.ts';
+import { applyCatalogSheet, showChosenDrafts } from './src/db/catalog-sheet.ts';
 import { addMissingPhotos } from './src/db/missing-photos.ts';
 import { importMachinewalahCatalog, removeOldProducts } from './src/db/machinewalah-import.ts';
 import {
@@ -4215,6 +4215,7 @@ async function startServer() {
     await replaceCodWithAdvance();
     await applyCatalogSheet();
     await addMissingPhotos();
+    await showChosenDrafts();
   } catch (err) {
     console.error('Catalog setup failed:', err);
   }
