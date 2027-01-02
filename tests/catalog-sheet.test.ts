@@ -95,6 +95,20 @@ describe('product sheet of 2 January 2027', () => {
     await hide('MC1000');
     await showChosenDrafts();
     assert.equal((await get('MC1000')).isActive, false);
+
+    // The old cranes give way to the new ones; the admin can show them again
+    const { hideOldCranes } = await import('../src/db/old-cranes.ts');
+    await db.update(products).set({ isFeatured: true }).where(eq(products.sku, 'IFC-P022'));
+    await db.update(products).set({ weightKg: 95 }).where(eq(products.sku, 'MC800-85'));
+    await hideOldCranes();
+    for (const sku of ['IFC-P021', 'IFC-P022', 'IFC-P023', 'IFC-P024']) assert.equal((await get(sku)).isActive, false);
+    assert.equal((await get('IFC-P022')).isFeatured, false);
+    assert.equal((await get('MC500-OR45')).isFeatured, true);
+    assert.equal((await get('MC1000')).weightKg, 110);
+    assert.equal((await get('MC800-85')).weightKg, 95);
+    await db.update(products).set({ isActive: true }).where(eq(products.sku, 'IFC-P021'));
+    await hideOldCranes();
+    assert.equal((await get('IFC-P021')).isActive, true);
     fs.rmSync(dir, { recursive: true });
   });
 });
