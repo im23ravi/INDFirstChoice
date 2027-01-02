@@ -65,6 +65,8 @@ import type {
 import { authFetch, setInMemoryAdminToken, setTwoFactorProof } from '../lib/firebase.ts';
 import { AdminSecurityPanel } from '../components/AdminSecurityPanel.tsx';
 import { AdminAdsPanel } from '../components/AdminAdsPanel.tsx';
+import { AdminPagesPanel } from '../components/AdminPagesPanel.tsx';
+import { POLICY_CONTACT_DEFAULTS } from '../utils/page-text.ts';
 import { attributionLabel } from '../utils/ads.ts';
 import { AdminWhatsAppLoginPanel } from '../components/AdminWhatsAppLoginPanel.tsx';
 import { AdminOrderDetails } from '../components/AdminOrderDetails.tsx';
@@ -398,7 +400,6 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
   // SEO & Indexing state
   const [seoAutofillBusy, setSeoAutofillBusy] = useState(false);
   const [seoAutofillResult, setSeoAutofillResult] = useState<{ updatedProducts: number; updatedCms: number } | null>(null);
-  const [cmsMetaDrafts, setCmsMetaDrafts] = useState<Record<number, { metaTitle: string; metaDescription: string; content: string }>>({});
 
   // Customers & RBAC user management state
   const [showAddUser, setShowAddUser] = useState(false);
@@ -478,15 +479,6 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
         const d = (await res.json()) as AdminDashboardData;
         setData(d);
         setSettingsDraft(d.settings);
-        const nextCmsDrafts: Record<number, { metaTitle: string; metaDescription: string; content: string }> = {};
-        for (const pg of d.cmsPages || []) {
-          nextCmsDrafts[pg.id] = {
-            metaTitle: pg.metaTitle || '',
-            metaDescription: pg.metaDescription || '',
-            content: pg.content || '',
-          };
-        }
-        setCmsMetaDrafts(nextCmsDrafts);
         if (d.products[0]) setAdjProdId(d.products[0].id);
         if (d.categories[0]) setNewProd((p) => ({ ...p, categoryId: d.categories[0].id }));
         if (d.brands[0]) setNewProd((p) => ({ ...p, brandId: d.brands[0].id }));
@@ -1917,6 +1909,14 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                       <input
                         value={editingProduct.warrantyInfo}
                         onChange={(e) => setEditingProduct({ ...editingProduct, warrantyInfo: e.target.value })}
+                        className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="font-bold text-neutral-700">Returns Info (shown on the product page)</label>
+                      <input
+                        value={editingProduct.returnPolicyInfo}
+                        onChange={(e) => setEditingProduct({ ...editingProduct, returnPolicyInfo: e.target.value })}
                         className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2"
                       />
                     </div>
@@ -4462,111 +4462,15 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                 ))}
               </div>
 
-              {/* CMS Pages */}
-              <div className="rounded-xl border border-neutral-200 bg-white p-6 space-y-4 text-xs">
-                <h3 className="text-base font-extrabold text-[#101419]">CMS Policy &amp; Information Pages</h3>
-                {data.cmsPages.map((pg) => {
-                  const draft = cmsMetaDrafts[pg.id] || {
-                    metaTitle: pg.metaTitle || '',
-                    metaDescription: pg.metaDescription || '',
-                    content: pg.content || '',
-                  };
-                  return (
-                    <details key={pg.id} className="border border-neutral-200 rounded-lg p-3">
-                      <summary className="font-bold cursor-pointer flex flex-wrap items-center justify-between gap-2">
-                        <span>{pg.title} (/{pg.slug})</span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                            draft.metaTitle.trim() && draft.metaDescription.trim()
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {draft.metaTitle.trim() && draft.metaDescription.trim() ? 'SEO Ready' : 'Missing SEO Meta'}
-                        </span>
-                      </summary>
-                      <div className="mt-3 space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <div className="flex items-center justify-between">
-                              <label className="font-bold text-neutral-700">SEO Meta Title</label>
-                              <span className="text-[10px] text-neutral-500">{draft.metaTitle.trim().length}/60</span>
-                            </div>
-                            <input
-                              value={draft.metaTitle}
-                              maxLength={120}
-                              onChange={(e) =>
-                                setCmsMetaDrafts((prev) => ({
-                                  ...prev,
-                                  [pg.id]: { ...draft, metaTitle: e.target.value },
-                                }))
-                              }
-                              placeholder={`${pg.title} | IND First Choice`}
-                              className="mt-1 w-full rounded border border-neutral-300 px-2.5 py-1.5 text-xs"
-                            />
-                          </div>
-                          <div>
-                            <div className="flex items-center justify-between">
-                              <label className="font-bold text-neutral-700">SEO Meta Description</label>
-                              <span className="text-[10px] text-neutral-500">{draft.metaDescription.trim().length}/160</span>
-                            </div>
-                            <input
-                              value={draft.metaDescription}
-                              maxLength={260}
-                              onChange={(e) =>
-                                setCmsMetaDrafts((prev) => ({
-                                  ...prev,
-                                  [pg.id]: { ...draft, metaDescription: e.target.value },
-                                }))
-                              }
-                              placeholder="Summary shown in Google search results..."
-                              className="mt-1 w-full rounded border border-neutral-300 px-2.5 py-1.5 text-xs"
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <label className="font-bold text-neutral-700">Page Content</label>
-                          <textarea
-                            rows={4}
-                            value={draft.content}
-                            onChange={(e) =>
-                              setCmsMetaDrafts((prev) => ({
-                                ...prev,
-                                [pg.id]: { ...draft, content: e.target.value },
-                              }))
-                            }
-                            className="mt-1 w-full rounded border border-neutral-300 p-2 text-xs"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const res = await authFetch(`/api/admin/cms/${pg.id}`, {
-                              method: 'PUT',
-                              body: JSON.stringify({
-                                title: pg.title,
-                                content: draft.content,
-                                metaTitle: draft.metaTitle.trim(),
-                                metaDescription: draft.metaDescription.trim(),
-                              }),
-                            });
-                            if (res.ok) {
-                              notify(`Saved ${pg.title} content & SEO meta.`);
-                              await loadDashboard();
-                              onRefreshStorefront();
-                            } else {
-                              notify(`Failed to save ${pg.title}.`);
-                            }
-                          }}
-                          className="rounded-lg bg-[#FFC107] px-4 py-1.5 font-extrabold text-[#101419] hover:bg-[#E5AC00] cursor-pointer"
-                        >
-                          Save Page &amp; SEO
-                        </button>
-                      </div>
-                    </details>
-                  );
-                })}
-              </div>
+              <AdminPagesPanel
+                pages={data.cmsPages}
+                settings={data.settings}
+                notify={notify}
+                onSaved={async () => {
+                  await loadDashboard();
+                  onRefreshStorefront();
+                }}
+              />
             </div>
           )}
 
@@ -5863,6 +5767,33 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                   <div>
                     <label className="font-bold text-neutral-700">Free Shipping Threshold (INR, 0 = free on all orders)</label>
                     <input type="number" value={settingsDraft.freeShippingThresholdInr} onChange={(e) => setSettingsDraft({ ...settingsDraft, freeShippingThresholdInr: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono" />
+                  </div>
+                </div>
+                <div className="border-t border-neutral-200 pt-4 space-y-3">
+                  <h4 className="text-sm font-extrabold text-[#101419]">Contact Details in the Policies</h4>
+                  <p className="text-neutral-600">
+                    The policy pages and Contact Us show these, together with the support phone, support email, business name and GSTIN above. Change them here and every page changes.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {(
+                      [
+                        ['warehouseAddress', 'Business & Dispatch Address (also on invoices and the footer)', ''],
+                        ['supportHours', 'Support Hours', POLICY_CONTACT_DEFAULTS.supportHours],
+                        ['grievanceOfficerName', 'Grievance Officer Name', POLICY_CONTACT_DEFAULTS.grievanceOfficerName],
+                        ['legalAdvisorName', 'Legal Advisor Name (blank hides it)', POLICY_CONTACT_DEFAULTS.legalAdvisorName],
+                        ['legalAdvisorAddress', 'Legal Advisor Office Address (blank hides it)', POLICY_CONTACT_DEFAULTS.legalAdvisorAddress],
+                      ] as const
+                    ).map(([key, label, fallback]) => (
+                      <label key={key} className="block font-bold text-neutral-700">
+                        {label}
+                        <input
+                          value={settingsDraft[key] ?? fallback}
+                          maxLength={250}
+                          onChange={(e) => setSettingsDraft({ ...settingsDraft, [key]: e.target.value })}
+                          className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 font-normal"
+                        />
+                      </label>
+                    ))}
                   </div>
                 </div>
                 <div className="border-t border-neutral-200 pt-4 space-y-3">

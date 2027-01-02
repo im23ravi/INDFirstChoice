@@ -1,4 +1,5 @@
 import { eq, inArray } from 'drizzle-orm';
+import { RETURN_NOTE } from '../utils/page-text.ts';
 import { db } from './index.ts';
 import { brands, categories, products, reviews, siteSettings, stockAdjustments } from './schema.ts';
 import catalog from './machinewalah-products.json' with { type: 'json' };
@@ -68,8 +69,7 @@ export async function importMachinewalahCatalog(): Promise<{ created: number; sk
           brandId: brand.id,
           warehouseLocation: 'Kanpur, UP',
           warrantyInfo: 'Warranty as per manufacturer terms.',
-          returnPolicyInfo:
-            'No returns for change of mind or wrong selection. Damaged, wrong or defective items and missing parts: report within 3 days of delivery with photos.',
+          returnPolicyInfo: RETURN_NOTE,
           seoTitle: p.name,
           seoDescription: p.shortDescription,
         };

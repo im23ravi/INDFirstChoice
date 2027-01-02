@@ -306,6 +306,10 @@ export interface SiteSettings {
   supportPhone: string;
   whatsappNumber: string;
   warehouseAddress: string;
+  supportHours?: string;
+  grievanceOfficerName?: string;
+  legalAdvisorName?: string;
+  legalAdvisorAddress?: string;
   codEnabled: boolean;
   codMaxOrderInr: number;
   freeShippingThresholdInr: number;

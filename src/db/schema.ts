@@ -8,6 +8,7 @@ import {
   text,
   timestamp,
 } from 'drizzle-orm/pg-core';
+import { RETURN_NOTE } from '../utils/page-text.ts';
 
 export interface SubcategoryItem {
   name: string;
@@ -179,7 +180,7 @@ export const products = pgTable('products', {
   assemblySteps: jsonb('assembly_steps').$type<string[]>().notNull().default([]),
   manualLabel: text('manual_label').notNull().default('Technical Datasheet & Operator Manual (PDF)'),
   warrantyInfo: text('warranty_info').notNull().default('12 Months Manufacturer Warranty against manufacturing defects.'),
-  returnPolicyInfo: text('return_policy_info').notNull().default('7-Day replacement for transit damage or manufacturing defects.'),
+  returnPolicyInfo: text('return_policy_info').notNull().default('7-Day replacement for transit damage or manufacturing defects.').$defaultFn(() => RETURN_NOTE),
   isFeatured: boolean('is_featured').notNull().default(false),
   isBestSeller: boolean('is_best_seller').notNull().default(false),
   isNewArrival: boolean('is_new_arrival').notNull().default(false),

@@ -10,7 +10,7 @@ import {
   reviews,
   siteSettings,
 } from './schema.ts';
-import { PRIVACY_POLICY } from './ads-ready.ts';
+import { STORE_POLICIES } from './store-policies.ts';
 import { DEFAULT_SUPPORT_EMAIL, DEFAULT_SUPPORT_PHONE, DEFAULT_WHATSAPP_NUMBER } from '../utils/contact.ts';
 
 const IMG = {
@@ -1002,9 +1002,9 @@ async function runSeed(): Promise<void> {
     {
       slug: 'about-us',
       title: 'About IND First Choice',
-      content: 'IND First Choice (Group of Talwar Industries) is an industrial machinery, power tool, material handling, and lifting hardware brand & marketplace built for Indian contractors, factories, warehouses, and infrastructure teams.\n\nAll catalog items, pricing, GST billing, and logistics workflows on this platform can be configured directly from the IND First Choice Admin Panel.',
+      content: 'IND First Choice (Group of Talwar Industries) is an industrial machinery, power tool, material handling, and lifting hardware brand built for Indian contractors, factories, warehouses, and infrastructure teams.\n\nAll catalog items, pricing, GST billing, and logistics workflows on this platform can be configured directly from the IND First Choice Admin Panel.',
       metaTitle: 'About IND First Choice | Industrial E-Commerce India',
-      metaDescription: 'Learn about IND First Choice (Group of Talwar Industries) industrial equipment marketplace, delivery from Kanpur across India, and B2B procurement capabilities.',
+      metaDescription: 'Learn about IND First Choice (Group of Talwar Industries) industrial equipment, delivery from Kanpur across India, and B2B procurement capabilities.',
     },
     {
       slug: 'contact-us',
@@ -1020,36 +1020,7 @@ async function runSeed(): Promise<void> {
       metaTitle: 'FAQ | IND First Choice Industrial Marketplace',
       metaDescription: 'Answers regarding GST invoicing, PAN India heavy machinery freight, warranty, and B2B quotes.',
     },
-    {
-      slug: 'shipping-policy',
-      title: 'Shipping & Heavy Freight Policy',
-      content: 'All orders are dispatched from our warehouse in Kanpur, Uttar Pradesh. Standard parcel orders dispatch within 24 business hours; palletized/heavy machinery undergoes pre-dispatch inspection and crating within 24–48 business hours. Delivery is free on all orders. Serviceability is checked by destination PIN code.',
-    },
-    {
-      slug: 'cancellation-policy',
-      title: 'Order Cancellation Policy',
-      content: 'Orders can be cancelled directly from your Customer Account Dashboard before shipment dispatch (status New, Confirmed, or Packing). Once AWB is generated and handed over to the carrier, cancellation requests are handled as return-to-origin subject to actual two-way freight deductions.',
-    },
-    {
-      slug: 'return-policy',
-      title: 'Return & Refund Policy',
-      content: 'Items received with transit damage, missing accessories, or manufacturing defects are eligible for replacement or refund if reported within 7 days of delivery with unboxing photos/video via My Orders or Support Tickets. Refunds are processed back to the original payment method within 5–7 business days after inspection.',
-    },
-    {
-      slug: 'warranty-policy',
-      title: 'Warranty & Spare Parts Policy',
-      content: 'Every product listing displays its applicable manufacturer or IND First Choice warranty terms. Warranty covers manufacturing and electrical winding defects under normal rated operation and excludes consumable wear parts (carbon brushes, drill bits, abrasive discs, hydraulic oil seals) unless defective on arrival.',
-    },
-    {
-      slug: 'privacy-policy',
-      title: 'Privacy Policy',
-      content: PRIVACY_POLICY,
-    },
-    {
-      slug: 'terms-conditions',
-      title: 'Terms & Conditions',
-      content: 'All prices are listed in Indian Rupees (INR). Applicable GST is itemized on every tax invoice. Buyers are responsible for safe installation, rated electrical earthing, and adherence to Safe Working Load (SWL) limits on lifting and rigging hardware.',
-    },
+    ...STORE_POLICIES,
     {
       slug: 'blog-guides',
       title: 'Industrial Buying Guides & Technical Blog',

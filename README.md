@@ -41,6 +41,12 @@ See `.env.example` for the full list. The ones that matter before going live:
 - Exported CSV cells that Excel would run as a formula start with a `'` (`src/utils/csv.ts`). The product import removes it again.
 - Staff can't change their own email, and nobody can type the owner's email into a profile.
 
+## Policies and Information Pages
+
+- The policy texts of a new store are in `src/db/store-policies.ts`. An existing store gets them once, at the first start of this version, and a backup is made before. After that the admin edits them under **Coupons, Banners & CMS**, where pages can be added too. New pages appear in the footer.
+- `src/utils/page-text.ts` has the marks for headings, lists and links, and the details such as `{{phone}}` and `{{address}}`. They come from **Website Settings**.
+- `{{codTerms}}` and `{{deliveryCharges}}` follow the COD and delivery settings, so the policies can't say something else than the checkout.
+
 ## Login with a Code on WhatsApp
 
 - `src/routes/login-code.ts` has the routes and limits, `src/lib/login-code.ts` makes and checks codes, and `src/lib/whatsapp.ts` calls Meta's Cloud API.
