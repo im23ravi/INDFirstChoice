@@ -307,10 +307,10 @@ export function createBackup(kind: BackupKind): Promise<BackupFile> {
   });
 }
 
-/** Makes an automatic backup when the newest one is old enough. Safe to call often. */
-export async function backupIfDue(): Promise<void> {
+/** Makes an automatic backup when the newest one is older than `maxAgeMs`. Safe to call often. */
+export async function backupIfDue(maxAgeMs = AUTO_EVERY_MS): Promise<void> {
   const newest = listBackups().find((f) => f.kind === 'auto');
-  if (newest && Date.now() - Date.parse(newest.createdAt) < AUTO_EVERY_MS) return;
+  if (newest && Date.now() - Date.parse(newest.createdAt) < maxAgeMs) return;
   const [row] = await db.select({ id: schema.products.id }).from(schema.products).limit(1);
   if (row) await createBackup('auto'); // an empty, brand new shop has nothing to save
 }
