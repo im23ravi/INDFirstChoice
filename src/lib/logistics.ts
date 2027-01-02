@@ -27,7 +27,7 @@ const PIN_PREFIX_MAP: Record<string, { city: string; state: string; zone: string
   '39': { city: 'Surat / Vadodara', state: 'Gujarat', zone: 'West Industrial', baseRate: 440 },
   '40': { city: 'Mumbai / Navi Mumbai', state: 'Maharashtra', zone: 'Metro West', baseRate: 280 },
   '41': { city: 'Pune / Chakan', state: 'Maharashtra', zone: 'West Industrial', baseRate: 320 },
-  '42': { city: 'Bhiwandi / Thane', state: 'Maharashtra', zone: 'Origin Hub', baseRate: 250 },
+  '42': { city: 'Bhiwandi / Thane', state: 'Maharashtra', zone: 'West Industrial', baseRate: 250 },
   '44': { city: 'Nagpur', state: 'Maharashtra', zone: 'Central India', baseRate: 580 },
   '45': { city: 'Indore', state: 'Madhya Pradesh', zone: 'Central India', baseRate: 590 },
   '50': { city: 'Hyderabad', state: 'Telangana', zone: 'Metro South', baseRate: 520 },

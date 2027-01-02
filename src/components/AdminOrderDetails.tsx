@@ -1,5 +1,6 @@
 import type { Order, SavedAddress } from '../types.ts';
 import { parseOrderMetaNotes } from '../utils/challan.ts';
+import { attributionLabel } from '../utils/ads.ts';
 import { formatINR } from '../utils/format.ts';
 
 function AddressBlock({ title, address }: { title: string; address: SavedAddress }) {
@@ -63,6 +64,7 @@ export function AdminOrderDetails({ order }: { order: Order }) {
           {order.gstin && <div className="font-mono">GSTIN {order.gstin}</div>}
           {meta.salesPerson && <div>Sales person: {meta.salesPerson}</div>}
           {meta.channel && <div>Order from: {meta.channel}</div>}
+          {order.attribution?.source && <div className="break-words">Came from: {attributionLabel(order.attribution)}</div>}
         </div>
       </div>
 

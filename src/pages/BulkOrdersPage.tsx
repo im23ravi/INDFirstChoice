@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CheckCircle2, FileSpreadsheet, Paperclip, ShieldCheck } from 'lucide-react';
 import type { Quotation, SiteSettings, UserProfile } from '../types.ts';
 import { optionalAuthFetch } from '../lib/firebase.ts';
+import { currentAttribution, trackLead } from '../utils/tracking.ts';
 
 interface BulkOrdersPageProps {
   user: UserProfile | null;
@@ -63,12 +64,14 @@ export function BulkOrdersPage({ user, prefillProduct, onOpenQuoteDoc }: BulkOrd
           additionalNotes,
           poAttachmentName,
           poAttachmentData,
+          attribution: currentAttribution(),
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Submission failed');
       } else {
+        trackLead(data.quotation.quoteNumber);
         setCreatedQuote(data.quotation);
       }
     } catch {

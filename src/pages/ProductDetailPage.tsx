@@ -23,6 +23,10 @@ import { calcBaseAndGst, calcDiscountPercent, downloadTextFile, formatINR, price
 import { ProductCard } from '../components/ProductCard.tsx';
 import { checkDelivery, deliveryDates, type DeliveryPin } from '../utils/delivery.ts';
 import { DEFAULT_WHATSAPP_NUMBER } from '../utils/contact.ts';
+import { itemSku } from '../utils/ads.ts';
+import { trackProductView } from '../utils/tracking.ts';
+import { offerFor, openingVariant } from '../lib/product-feed.ts';
+import { CallbackForm } from '../components/CallbackForm.tsx';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -45,10 +49,10 @@ interface ProductDetailPageProps {
   onRefreshBootstrap: () => void;
 }
 
-/** The first variant that can be bought, or simply the first when all are sold out. */
-function firstVariantId(product: Product): string {
-  return (product.variants.find((v) => v.stock > 0) || product.variants[0])?.id || '';
-}
+/** An ad for one option opens the page with that option and its price. */
+const firstVariant = (product: Product) =>
+  openingVariant(product.variants, new URLSearchParams(window.location.search).get('variant'));
+const firstVariantId = (product: Product) => firstVariant(product)?.id || '';
 
 export function ProductDetailPage({
   product,
@@ -102,6 +106,16 @@ export function ProductDetailPage({
   }, [product]);
 
   useEffect(() => {
+    const variant = firstVariant(product);
+    const shownPrice = unitPrice(product, variant);
+    if (shownPrice !== null) {
+      trackProductView({ sku: itemSku(product, variant), name: product.name, unitPriceInr: shownPrice, qty: 1 });
+    }
+  }, [product.id]);
+
+  useEffect(() => {
+    const variant = firstVariant(product);
+    const { priceInr, inStock } = offerFor(product, variant);
     const productReviewsList = reviews.filter((r) => r.productId === product.id);
     const avgRating =
       productReviewsList.length > 0
@@ -117,21 +131,21 @@ export function ProductDetailPage({
       '@context': 'https://schema.org',
       '@type': 'Product',
       name: product.name,
-      sku: product.sku,
+      sku: itemSku(product, variant),
       mpn: product.modelNumber,
       description: product.shortDescription || product.description.slice(0, 260),
       image: absImages,
       url: productUrl,
       ...(category ? { category: category.name } : {}),
       brand: { '@type': 'Brand', name: brand?.name || 'IND First Choice' },
-      ...(product.sellingPriceInr > 0 ? { offers: {
+      ...(priceInr !== null ? { offers: {
         '@type': 'Offer',
         url: productUrl,
         priceCurrency: 'INR',
-        price: product.sellingPriceInr,
+        price: priceInr,
         priceValidUntil: validUntil,
         itemCondition: 'https://schema.org/NewCondition',
-        availability: product.stockAvailable > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+        availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
         seller: { '@type': 'Organization', name: 'IND First Choice' },
       } } : {}),
     };
@@ -229,7 +243,7 @@ export function ProductDetailPage({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           authorName: revName,
-          companyOrRole: revCompany || 'Industrial Buyer',
+          companyOrRole: revCompany || 'Customer',
           rating: revRating,
           title: revTitle,
           comment: revComment,
@@ -520,6 +534,8 @@ export function ProductDetailPage({
               </button>
             </div>
           </div>
+
+          <CallbackForm key={product.id} productId={product.id} variantId={selectedVariantId} qty={qty} deliveryPin={deliveryPin} />
 
           {/* PIN Delivery Check */}
           <div className="rounded-lg border border-neutral-200 bg-[#F5F6F8] p-3 space-y-2 text-xs">

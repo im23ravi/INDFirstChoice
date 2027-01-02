@@ -24,6 +24,7 @@ import {
   ImagePlus,
   LayoutDashboard,
   Lock,
+  Megaphone,
   MessageCircle,
   MessageSquare,
   Package,
@@ -63,6 +64,8 @@ import type {
 } from '../types.ts';
 import { authFetch, setInMemoryAdminToken, setTwoFactorProof } from '../lib/firebase.ts';
 import { AdminSecurityPanel } from '../components/AdminSecurityPanel.tsx';
+import { AdminAdsPanel } from '../components/AdminAdsPanel.tsx';
+import { attributionLabel } from '../utils/ads.ts';
 import { AdminWhatsAppLoginPanel } from '../components/AdminWhatsAppLoginPanel.tsx';
 import { AdminOrderDetails } from '../components/AdminOrderDetails.tsx';
 import { StateSelect } from '../components/StateSelect.tsx';
@@ -166,6 +169,7 @@ type AdminSection =
   | 'tickets'
   | 'marketing'
   | 'seo'
+  | 'ads'
   | 'reports'
   | 'settings'
   | 'audit_logs'
@@ -210,6 +214,7 @@ const SECTION_PERMISSION: Partial<Record<AdminSection, StaffPermission>> = {
   tickets: 'support',
   marketing: 'marketing',
   seo: 'marketing',
+  ads: 'settings',
   reports: 'orders',
   settings: 'settings',
   audit_logs: 'settings',
@@ -371,7 +376,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
   const [adjVariantId, setAdjVariantId] = useState('');
   const [adjDelta, setAdjDelta] = useState<number>(5);
   const [adjField, setAdjField] = useState<'available' | 'incoming' | 'damaged'>('available');
-  const [adjWarehouse, setAdjWarehouse] = useState('Bhiwandi Hub, MH');
+  const [adjWarehouse, setAdjWarehouse] = useState('Kanpur, UP');
   const [adjReason, setAdjReason] = useState('Physical cycle count');
 
   // Order filter
@@ -1082,6 +1087,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
       items: [
         { id: 'marketing', label: 'Coupons, Banners & CMS', icon: TicketPercent },
         { id: 'seo', label: 'SEO & Indexing', icon: Globe },
+        { id: 'ads', label: 'Ads & Tracking', icon: Megaphone },
       ],
     },
     {
@@ -4298,10 +4304,18 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div className="font-mono text-sm font-extrabold text-[#101419]">
-                        {q.quoteNumber} · {q.companyName}
+                        {q.quoteNumber} · {q.companyName || q.customerName}
+                        {q.requestType === 'callback' && (
+                          <span className="ml-2 rounded bg-[#FFC107] px-2 py-0.5 font-sans text-[11px]">Callback</span>
+                        )}
                       </div>
-                      <div className="text-neutral-600">{q.customerName} · {q.phone} · {q.deliveryLocation}</div>
+                      <div className="text-neutral-600">
+                        {q.customerName} ·{' '}
+                        <a href={`tel:${q.phone}`} className="font-mono font-bold underline underline-offset-2">{q.phone}</a>
+                        {q.deliveryLocation && ` · ${q.deliveryLocation}`}
+                      </div>
                       <div className="mt-1 text-neutral-700">{q.productRequirements} (Qty: {q.requestedQuantity})</div>
+                      {q.attribution?.source && <div className="mt-1 text-neutral-600">Came from: {attributionLabel(q.attribution)}</div>}
                     </div>
                     <div className="text-right">
                       <div className="font-mono text-base font-extrabold">{formatINR(q.totalInr)}</div>
@@ -5762,6 +5776,17 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
               notify={notify}
               onTwoFactorChange={(enabled) => setAuthStatus((prev) => ({ ...prev, twoFactorEnabled: enabled }))}
               onRestored={() => {
+                void loadDashboard();
+                onRefreshStorefront();
+              }}
+            />
+          )}
+
+          {data && section === 'ads' && (
+            <AdminAdsPanel
+              settings={data.settings}
+              notify={notify}
+              onSaved={() => {
                 void loadDashboard();
                 onRefreshStorefront();
               }}

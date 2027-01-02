@@ -1,3 +1,4 @@
+import type { Attribution } from '../utils/ads.ts';
 import {
   boolean,
   integer,
@@ -166,7 +167,7 @@ export const products = pgTable('products', {
   stockIncoming: integer('stock_incoming').notNull().default(0),
   stockDamaged: integer('stock_damaged').notNull().default(0),
   lowStockThreshold: integer('low_stock_threshold').notNull().default(5),
-  warehouseLocation: text('warehouse_location').notNull().default('Bhiwandi Hub, MH'),
+  warehouseLocation: text('warehouse_location').notNull().default('Kanpur, UP'),
   capacitySpec: text('capacity_spec').notNull().default(''),
   motorPowerSpec: text('motor_power_spec').notNull().default(''),
   weightKg: integer('weight_kg').notNull().default(10),
@@ -245,6 +246,7 @@ export const orders = pgTable('orders', {
   lrnNumber: text('lrn_number').notNull().default(''),
   trackingHistory: jsonb('tracking_history').$type<TrackingEvent[]>().notNull().default([]),
   notes: text('notes').notNull().default(''),
+  attribution: jsonb('attribution').$type<Attribution>().notNull().default({}), // which ad or website the customer came from
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -252,6 +254,8 @@ export const orders = pgTable('orders', {
 export const quotations = pgTable('quotations', {
   id: serial('id').primaryKey(),
   quoteNumber: text('quote_number').notNull().unique(),
+  requestType: text('request_type').notNull().default('quotation'), // quotation | callback (from a product page; has no company or email)
+  attribution: jsonb('attribution').$type<Attribution>().notNull().default({}),
   userId: integer('user_id').references(() => users.id),
   customerName: text('customer_name').notNull(),
   companyName: text('company_name').notNull(),
@@ -280,7 +284,7 @@ export const reviews = pgTable('reviews', {
     .notNull(),
   userId: integer('user_id').references(() => users.id),
   authorName: text('author_name').notNull(),
-  companyOrRole: text('company_or_role').notNull().default('Verified Sample Buyer'),
+  companyOrRole: text('company_or_role').notNull().default('Customer'),
   rating: integer('rating').notNull().default(5),
   title: text('title').notNull(),
   comment: text('comment').notNull(),
@@ -314,7 +318,7 @@ export const stockAdjustments = pgTable('stock_adjustments', {
   sku: text('sku').notNull(),
   delta: integer('delta').notNull(),
   reason: text('reason').notNull(),
-  warehouse: text('warehouse').notNull().default('Bhiwandi Hub, MH'),
+  warehouse: text('warehouse').notNull().default('Kanpur, UP'),
   performedBy: text('performed_by').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
