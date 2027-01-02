@@ -577,9 +577,7 @@ export function ProductDetailPage({
                   <strong className="font-mono">{pinResult.shippingInr === 0 ? 'FREE' : formatINR(pinResult.shippingInr)}</strong>
                 </p>
                 <p>Estimated delivery: {deliveryDates(pinResult.estimatedDays)}</p>
-                {!onRequest && (
-                  <p>{pinResult.codAvailable ? 'Cash on Delivery available' : 'Cash on Delivery not available for this order'}</p>
-                )}
+                {!onRequest && pinResult.codAvailable && <p>Cash on Delivery available</p>}
               </div>
             )}
           </div>

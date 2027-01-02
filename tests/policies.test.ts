@@ -9,6 +9,8 @@ describe('page text', () => {
     assert.equal(fillDetails('Call {{phone}}', { supportPhone: '123' }), 'Call 123');
     assert.match(fillDetails('{{codTerms}}', { codEnabled: true, codMaxOrderInr: 75000 }), /up to ₹75,000.*10%.*90%/);
     assert.match(fillDetails('{{codTerms}}', { codEnabled: false }), /not available/);
+    assert.match(fillDetails('{{advanceTerms}}', {}), /above ₹10,000.*30% advance.*remaining 70%/);
+    assert.doesNotMatch(fillDetails('{{advanceTerms}}', { advanceEnabled: false }), /%/);
     assert.match(fillDetails('{{deliveryCharges}}', { freeShippingThresholdInr: 5000 }), /₹5,000 or more/);
     assert.equal(fillDetails('- Legal advisor: {{legalAdvisor}}\n{{unknown}} {{constructor}}', { legalAdvisorName: '' }), '{{unknown}} {{constructor}}');
   });

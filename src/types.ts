@@ -177,6 +177,7 @@ export interface Order {
   paymentGateway?: string;
   razorpayOrderId: string;
   razorpayPaymentId: string;
+  balancePaymentId?: string;
   orderStatus: string;
   courierPartner: string;
   awbNumber: string;
@@ -311,6 +312,9 @@ export interface SiteSettings {
   legalAdvisorName?: string;
   legalAdvisorAddress?: string;
   codEnabled: boolean;
+  advanceEnabled?: boolean;
+  advancePercent?: number;
+  advanceAboveInr?: number;
   codMaxOrderInr: number;
   freeShippingThresholdInr: number;
   ga4MeasurementId?: string;

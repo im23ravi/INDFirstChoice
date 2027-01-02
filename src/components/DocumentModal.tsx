@@ -308,14 +308,14 @@ export function DocumentModal({ type, order, quotation, settings, onClose }: Doc
                     <span>{isCreditNote ? 'Total Credited (INR)' : 'Grand Total (INR)'}</span>
                     <span>{formatINR(order.totalInr)}</span>
                   </div>
-                  {!isCreditNote && order.paymentMethod === 'cod' && (order.advancePaidInr ?? 0) > 0 && (
+                  {!isCreditNote && (order.paymentMethod === 'cod' || order.paymentStatus === 'balance_pending') && (order.advancePaidInr ?? 0) > 0 && (
                     <>
                       <div className="flex justify-between text-emerald-700 pt-1">
-                        <span>10% COD Advance Paid</span>
+                        <span>{order.paymentMethod === 'cod' ? '10% COD Advance Paid' : 'Advance Paid'}</span>
                         <span>-{formatINR(order.advancePaidInr!)}</span>
                       </div>
                       <div className="flex justify-between font-bold text-[#101419]">
-                        <span>Balance Due on Delivery</span>
+                        <span>{order.paymentMethod === 'cod' ? 'Balance Due on Delivery' : 'Balance Due Before Dispatch'}</span>
                         <span>{formatINR(order.codBalanceInr ?? Math.max(0, order.totalInr - order.advancePaidInr!))}</span>
                       </div>
                     </>

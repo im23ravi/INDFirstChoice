@@ -16,6 +16,7 @@ import type {
   UserProfile,
   ViewRoute,
 } from '../types.ts';
+import { advanceSplit, canPayBalance } from '../utils/advance.ts';
 import { formatINR, validateGstin } from '../utils/format.ts';
 import { canonicalState, computeOrderGst } from '../utils/gst.ts';
 import { optionalAuthFetch } from '../lib/firebase.ts';
@@ -83,6 +84,7 @@ export function CartCheckoutPage({
   const [paymentMethod, setPaymentMethod] = useState<PaymentGateway | 'cod'>(gateways[0] ?? 'razorpay');
   const [chosenAdvance, setChosenAdvance] = useState<PaymentGateway | null>(null);
   const advanceGateway = chosenAdvance ?? gateways[0] ?? 'razorpay';
+  const [wantsAdvance, setWantsAdvance] = useState(false);
   const [notes, setNotes] = useState('');
   const [shippingCheck, setShippingCheck] = useState<ServiceabilityResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -135,6 +137,8 @@ export function CartCheckoutPage({
   const grandTotal = netInclusive + shippingInr;
   const codAdvanceInr = Math.round(grandTotal * 0.1);
   const codBalanceInr = Math.max(0, grandTotal - codAdvanceInr);
+  const split = advanceSplit(settings, grandTotal);
+  const payAdvance = wantsAdvance && paymentMethod !== 'cod' ? split : null;
   const codAllowed = settings.codEnabled && grandTotal <= settings.codMaxOrderInr;
 
   // The discount depends on the cart value, so a changed cart needs the coupon applied again
@@ -215,7 +219,7 @@ export function CartCheckoutPage({
           })),
           couponCode: appliedCoupon?.code || '',
           paymentMethod,
-          ...(paymentMethod === 'cod' ? { advanceGateway } : {}),
+          ...(paymentMethod === 'cod' ? { advanceGateway } : { payAdvance: payAdvance !== null }),
           notes,
           attribution: currentAttribution(),
         }),
@@ -540,6 +544,7 @@ export function CartCheckoutPage({
                       );
                     })}
 
+                    {settings.codEnabled && (
                     <button
                       type="button"
                       disabled={!codAllowed}
@@ -560,7 +565,45 @@ export function CartCheckoutPage({
                           : `Available up to ${formatINR(settings.codMaxOrderInr)}`}
                       </p>
                     </button>
+                    )}
                   </div>
+
+                  {split && paymentMethod !== 'cod' && (
+                    <fieldset className="space-y-2">
+                      <legend className="text-xs font-bold text-[#101419]">How much do you want to pay now?</legend>
+                      <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {[
+                          { advance: false, title: 'Full payment', amount: grandTotal, text: 'Dispatch starts right after the order.' },
+                          {
+                            advance: true,
+                            title: `Book with ${split.percent}% advance`,
+                            amount: split.advanceInr,
+                            text: `Pay the remaining ${formatINR(split.balanceInr)} from My Orders before dispatch.`,
+                          },
+                        ].map((option) => (
+                          <label
+                            key={option.title}
+                            className={`flex gap-3 rounded-xl border-2 p-4 cursor-pointer ${
+                              wantsAdvance === option.advance ? 'border-[#101419] bg-[#FFFBEB]' : 'border-neutral-200'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="pay-now"
+                              checked={wantsAdvance === option.advance}
+                              onChange={() => setWantsAdvance(option.advance)}
+                              className="mt-0.5 accent-[#101419]"
+                            />
+                            <span className="text-xs text-neutral-600">
+                              <span className="block text-sm font-extrabold text-[#101419]">{option.title}</span>
+                              <span className="block font-mono text-sm font-bold text-[#101419]">{formatINR(option.amount)}</span>
+                              {option.text}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  )}
 
                   {paymentMethod === 'cod' && codAllowed && (
                     <div className="rounded-xl border border-[#FFC107] bg-[#FFFBEB] p-4 text-xs space-y-2">
@@ -665,6 +708,18 @@ export function CartCheckoutPage({
                   <span>Total Order Value</span>
                   <span className="font-mono tabular-nums">{formatINR(grandTotal)}</span>
                 </div>
+                {mode === 'checkout' && payAdvance && (
+                  <div className="rounded-lg bg-[#FFFBEB] border border-amber-300 p-2.5 space-y-1">
+                    <div className="flex justify-between font-extrabold text-[#101419]">
+                      <span>Pay Now ({payAdvance.percent}% Advance)</span>
+                      <span className="font-mono">{formatINR(payAdvance.advanceInr)}</span>
+                    </div>
+                    <div className="flex justify-between text-neutral-700">
+                      <span>Balance Before Dispatch</span>
+                      <span className="font-mono">{formatINR(payAdvance.balanceInr)}</span>
+                    </div>
+                  </div>
+                )}
                 {mode === 'checkout' && paymentMethod === 'cod' && (
                   <div className="rounded-lg bg-[#FFFBEB] border border-amber-300 p-2.5 space-y-1">
                     <div className="flex justify-between font-extrabold text-[#101419]">
@@ -705,7 +760,7 @@ export function CartCheckoutPage({
                     ? 'Processing Order...'
                     : paymentMethod === 'cod'
                       ? `Pay 10% COD Advance (${formatINR(codAdvanceInr)}) & Place Order`
-                      : `Pay Securely via ${GATEWAY_NAMES[paymentMethod]} (${formatINR(grandTotal)})`}
+                      : `Pay Securely via ${GATEWAY_NAMES[paymentMethod]} (${formatINR(payAdvance?.advanceInr ?? grandTotal)})`}
                 </button>
               )}
 
@@ -758,7 +813,7 @@ export function OrderConfirmationPage({ order, onNavigate, onOpenInvoice }: Orde
                 Thank you, {order.customerName}
               </h1>
               <p className="mt-1 text-sm text-neutral-600">
-                Order <strong className="font-mono text-[#101419]">{order.orderNumber}</strong> has been confirmed and queued for dispatch. Please save this order number for tracking.
+                Order <strong className="font-mono text-[#101419]">{order.orderNumber}</strong> has been confirmed{canPayBalance(order) ? '. Pay the balance from My Orders and we dispatch it' : ' and queued for dispatch'}. Please save this order number for tracking.
               </p>
             </div>
           </div>
@@ -767,6 +822,12 @@ export function OrderConfirmationPage({ order, onNavigate, onOpenInvoice }: Orde
             <div>
               <div className="text-neutral-500">Order Total</div>
               <div className="font-mono text-base font-extrabold text-[#101419]">{formatINR(order.totalInr)}</div>
+              {canPayBalance(order) && (
+                <div className="mt-1 text-[11px] font-semibold text-emerald-700">
+                  Advance Paid: <span className="font-mono">{formatINR(order.advancePaidInr || 0)}</span> · Balance before dispatch:{' '}
+                  <span className="font-mono">{formatINR(order.codBalanceInr || 0)}</span>
+                </div>
+              )}
               {order.paymentMethod === 'cod' && (order.advancePaidInr || 0) > 0 && (
                 <div className="mt-1 text-[11px] font-semibold text-emerald-700">
                   10% Advance Paid: <span className="font-mono">{formatINR(order.advancePaidInr || 0)}</span> · COD Bal:{' '}
@@ -776,7 +837,7 @@ export function OrderConfirmationPage({ order, onNavigate, onOpenInvoice }: Orde
             </div>
             <div>
               <div className="text-neutral-500">Payment Mode</div>
-              <div className="font-bold text-[#101419] uppercase">{order.paymentMethod} ({order.paymentStatus})</div>
+              <div className="font-bold text-[#101419] uppercase">{order.paymentMethod} ({order.paymentStatus.replace(/_/g, ' ')})</div>
             </div>
             <div>
               <div className="text-neutral-500">Logistics Carrier</div>

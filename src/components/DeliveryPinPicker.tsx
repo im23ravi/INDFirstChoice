@@ -161,7 +161,7 @@ export function DeliveryPinPicker({ variant, deliveryPin, onChange }: DeliveryPi
                     Our courier does not deliver to {result.pincode} · {result.city}, {result.state}. Please contact us before ordering.
                   </p>
                 )}
-                <p className="text-neutral-500">Saved: product pages show delivery and COD for this PIN.</p>
+                <p className="text-neutral-500">Saved: product pages show delivery for this PIN.</p>
               </div>
             )}
           </div>

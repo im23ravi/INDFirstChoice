@@ -26,6 +26,7 @@ import type {
 import { authFetch } from '../lib/firebase.ts';
 import { formatINR } from '../utils/format.ts';
 import type { PaymentRequest } from '../lib/checkout.ts';
+import { canPayBalance } from '../utils/advance.ts';
 import { PaymentModal } from '../components/PaymentModal.tsx';
 import { StateSelect } from '../components/StateSelect.tsx';
 import { ProductCard } from '../components/ProductCard.tsx';
@@ -359,7 +360,7 @@ export function AccountPage({
                         <div>
                           <div className="font-mono text-sm font-extrabold text-[#101419]">{ord.orderNumber}</div>
                           <div className="text-xs text-neutral-500">
-                            {ord.createdAt.slice(0, 10)} · {ord.paymentMethod.toUpperCase()} ({ord.paymentStatus}) · Status:{' '}
+                            {ord.createdAt.slice(0, 10)} · {ord.paymentMethod.toUpperCase()} ({ord.paymentStatus.replace(/_/g, ' ')}) · Status:{' '}
                             <strong className="text-[#FF8500] uppercase">{ord.orderStatus.replace(/_/g, ' ')}</strong>
                           </div>
                         </div>
@@ -375,10 +376,22 @@ export function AccountPage({
                         ))}
                       </div>
 
+                      {canPayBalance(ord) && (
+                        <p className="rounded-lg border border-amber-300 bg-[#FFFBEB] px-3 py-2 text-xs text-[#101419]">
+                          Advance paid: <strong className="font-mono">{formatINR(ord.advancePaidInr || 0)}</strong>. Pay the balance of{' '}
+                          <strong className="font-mono">{formatINR(ord.codBalanceInr || 0)}</strong> and we dispatch your order.
+                        </p>
+                      )}
+
                       <div className="flex flex-wrap gap-2 pt-2">
                         {['pending', 'cod_advance_pending'].includes(ord.paymentStatus) && ord.razorpayOrderId && ord.orderStatus === 'new' && (
                           <button type="button" onClick={() => handlePayNow(ord.id)} className="rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white cursor-pointer">
                             Pay Now
+                          </button>
+                        )}
+                        {canPayBalance(ord) && (
+                          <button type="button" onClick={() => handlePayNow(ord.id)} className="rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white cursor-pointer">
+                            Pay Balance {formatINR(ord.codBalanceInr || 0)}
                           </button>
                         )}
                         <button type="button" onClick={() => onOpenInvoice(ord)} className="rounded-lg bg-[#FFC107] px-3.5 py-2 text-xs font-extrabold text-[#101419] cursor-pointer">

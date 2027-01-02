@@ -41,6 +41,12 @@ See `.env.example` for the full list. The ones that matter before going live:
 - Exported CSV cells that Excel would run as a formula start with a `'` (`src/utils/csv.ts`). The product import removes it again.
 - Staff can't change their own email, and nobody can type the owner's email into a profile.
 
+## Advance Booking
+
+- Orders above ₹10,000 can be booked with 30% at checkout. The customer pays the rest under **My Orders**, and the server refuses to dispatch before that. The percentage, the amount and Cash on Delivery (off by default) are in **Website Settings**.
+- The order is `balance_pending` between the two payments (`src/utils/advance.ts`, `src/lib/payments.ts`). The second payment has its own columns, `balance_payment_*`. Existing databases need them (`npx drizzle-kit push`) before the server starts.
+- A refund goes back through the gateway by itself only up to the first payment. Once both parts are paid, refund both in the gateway's dashboard and enter the reference.
+
 ## Policies and Information Pages
 
 - The policy texts of a new store are in `src/db/store-policies.ts`. An existing store gets them once, at the first start of this version, and a backup is made before. After that the admin edits them under **Coupons, Banners & CMS**, where pages can be added too. New pages appear in the footer.

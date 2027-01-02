@@ -66,6 +66,7 @@ import { authFetch, setInMemoryAdminToken, setTwoFactorProof } from '../lib/fire
 import { AdminSecurityPanel } from '../components/AdminSecurityPanel.tsx';
 import { AdminAdsPanel } from '../components/AdminAdsPanel.tsx';
 import { AdminPagesPanel } from '../components/AdminPagesPanel.tsx';
+import { canPayBalance, isAdvanceOrder } from '../utils/advance.ts';
 import { POLICY_CONTACT_DEFAULTS } from '../utils/page-text.ts';
 import { attributionLabel } from '../utils/ads.ts';
 import { AdminWhatsAppLoginPanel } from '../components/AdminWhatsAppLoginPanel.tsx';
@@ -116,6 +117,7 @@ interface AdminDashboardData {
     lowStockCount: number;
     paidOnlineRevenue: number;
     codPendingAmount: number;
+    balancePendingAmount: number;
     codSettledAmount: number;
   };
   orders: Order[];
@@ -930,7 +932,10 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
 
   // Name of the gateway that can send this refund back, or '' when it has to be paid by hand
   const gatewayRefund =
-    !refundOrder?.razorpayPaymentId || refundOrder.razorpayPaymentId.startsWith('pay_test_')
+    !refundOrder?.razorpayPaymentId ||
+    refundOrder.razorpayPaymentId.startsWith('pay_test_') ||
+    // Paid in two parts: the gateway can only send back the first one by itself
+    (isAdvanceOrder(refundOrder) && (refundOrder.refundAmountInr || 0) > refundOrder.totalInr - (refundOrder.codBalanceInr || 0))
       ? ''
       : refundOrder.paymentGateway === 'phonepe'
         ? data?.integrations.phonePeConfigured ? 'PhonePe' : ''
@@ -1122,8 +1127,9 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
       (o.orderStatus === 'new' && !['pending', 'failed', 'cod_advance_pending'].includes(o.paymentStatus)),
   );
   const toDispatch = (data?.orders || [])
-    .filter((o) => ['confirmed', 'packing', 'ready_to_dispatch'].includes(o.orderStatus))
+    .filter((o) => ['confirmed', 'packing', 'ready_to_dispatch'].includes(o.orderStatus) && o.paymentStatus !== 'balance_pending')
     .reverse();
+  const balanceDue = (data?.orders || []).filter(canPayBalance);
   const onTheWay = (data?.orders || []).filter((o) => ['shipped', 'in_transit'].includes(o.orderStatus));
   const returnsOpen = (data?.orders || []).filter((o) => o.orderStatus === 'return_requested').length;
   const openEnquiries = (data?.quotations || []).filter((q) => q.status === 'requested').length;
@@ -1430,6 +1436,11 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                   <div>
                     <h3 className="font-bold">1. Ready to dispatch ({toDispatch.length})</h3>
                     <p className="mt-0.5 text-[13px] text-neutral-600">{toDispatch.length ? 'Oldest first. COD: call the customer before dispatch.' : 'No order is waiting for dispatch.'}</p>
+                    {balanceDue.length > 0 && (
+                      <p className="mt-0.5 text-[13px] text-neutral-600">
+                        {balanceDue.length} more {balanceDue.length === 1 ? 'order waits' : 'orders wait'} for the balance payment ({formatINR(data.kpis.balancePendingAmount)}).
+                      </p>
+                    )}
                     {toDispatch.slice(0, 3).map((o) => (
                       <div key={o.id} className="mt-3.5 flex items-center justify-between gap-3">
                         <div className="min-w-0">
@@ -3349,6 +3360,12 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                       {['shipped', 'in_transit'].includes(ord.orderStatus) && courierNews(ord) && (
                         <div className="mt-0.5 text-[11px] font-semibold text-[#101419]">Delhivery: {courierNews(ord)}</div>
                       )}
+                      {ord.paymentStatus === 'balance_pending' && (
+                        <div className="mt-0.5 text-[11px] font-semibold text-amber-800">
+                          Advance Paid: <span className="font-mono">{formatINR(ord.advancePaidInr ?? 0)}</span> · Balance before dispatch:{' '}
+                          <span className="font-mono">{formatINR(ord.codBalanceInr ?? 0)}</span>
+                        </div>
+                      )}
                       {ord.paymentMethod === 'cod' && (ord.advancePaidInr ?? 0) > 0 && (
                         <div className="mt-0.5 text-[11px] font-semibold text-emerald-700">
                           10% Advance Paid: <span className="font-mono">{formatINR(ord.advancePaidInr!)}</span> · COD Balance Due:{' '}
@@ -3391,6 +3408,15 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                         </button>
                       )}
 
+                    {canPayBalance(ord) && (
+                      <button
+                        type="button"
+                        onClick={() => handleOrderUpdate(ord.id, { paymentStatus: 'paid' })}
+                        className="rounded-lg border border-emerald-600 px-3 py-1.5 font-bold text-emerald-700 cursor-pointer"
+                      >
+                        Balance Received by Bank / UPI
+                      </button>
+                    )}
                     {ord.paymentMethod === 'cod' && ord.paymentStatus === 'cod_pending' && (
                       <button
                         type="button"
@@ -5477,7 +5503,11 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
           {data && section === 'payments' && (
             <div className="space-y-5 text-xs">
               <h2 className="text-xl font-extrabold text-[#101419]">Payments &amp; COD Settlements</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="rounded-xl border border-neutral-200 bg-white p-4">
+                  <div className="text-neutral-500 font-semibold">Balance Due Before Dispatch</div>
+                  <div className="mt-1 font-mono text-xl font-extrabold text-amber-700">{formatINR(data.kpis.balancePendingAmount)}</div>
+                </div>
                 <div className="rounded-xl border border-neutral-200 bg-white p-4">
                   <div className="text-neutral-500 font-semibold">Paid Online Revenue</div>
                   <div className="mt-1 font-mono text-xl font-extrabold text-emerald-700">{formatINR(data.kpis.paidOnlineRevenue)}</div>
@@ -5505,7 +5535,7 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                       </div>
                       <div className="flex items-center gap-3">
                         <span className="font-mono font-extrabold text-sm">{formatINR(ord.totalInr)}</span>
-                        {['pending', 'cod_advance_pending', 'cod_pending'].includes(ord.paymentStatus) && ord.orderStatus !== 'cancelled' && (
+                        {['pending', 'cod_advance_pending', 'cod_pending', 'balance_pending'].includes(ord.paymentStatus) && ord.orderStatus !== 'cancelled' && (
                           <button
                             type="button"
                             onClick={() => handleOrderUpdate(ord.id, { paymentStatus: ord.paymentMethod === 'cod' ? 'cod_settled' : 'paid' })}
@@ -5835,6 +5865,16 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
                   <input type="checkbox" checked={settingsDraft.codEnabled} onChange={(e) => setSettingsDraft({ ...settingsDraft, codEnabled: e.target.checked })} />
                   Enable Cash on Delivery (COD)
                 </label>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-3 font-bold">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={settingsDraft.advanceEnabled ?? true} onChange={(e) => setSettingsDraft({ ...settingsDraft, advanceEnabled: e.target.checked })} />
+                    Advance booking: orders above ₹
+                  </label>
+                  <input type="number" min={0} aria-label="Advance booking for orders above (INR)" value={settingsDraft.advanceAboveInr ?? 10000} onChange={(e) => setSettingsDraft({ ...settingsDraft, advanceAboveInr: Number(e.target.value) })} className="w-28 rounded-lg border border-neutral-300 px-3 py-2 font-mono font-normal" />
+                  <span>can be booked with</span>
+                  <input type="number" min={1} max={99} aria-label="Advance percent" value={settingsDraft.advancePercent ?? 30} onChange={(e) => setSettingsDraft({ ...settingsDraft, advancePercent: Number(e.target.value) })} className="w-20 rounded-lg border border-neutral-300 px-3 py-2 font-mono font-normal" />
+                  <span>% advance, and the rest before dispatch. The policies follow.</span>
+                </div>
                 <button
                   type="button"
                   onClick={async () => {
@@ -5949,7 +5989,9 @@ export function AdminPage({ onOpenDoc, onRefreshStorefront, onSignInGoogle, onVi
             <p className="text-neutral-600">
               {gatewayRefund
                 ? `Leave the reference empty to refund through ${gatewayRefund}. If you already paid the customer another way, enter that reference.`
-                : 'Pay the customer by bank or UPI first, then enter the transaction reference. This only records the refund.'}
+                : refundOrder.balancePaymentId
+                  ? `This order was paid in two parts (${refundOrder.razorpayPaymentId} and ${refundOrder.balancePaymentId}). Refund both in the payment gateway dashboard, or pay the customer by bank or UPI, then enter the reference. This only records the refund.`
+                  : 'Pay the customer by bank or UPI first, then enter the transaction reference. This only records the refund.'}
             </p>
             <label className="block font-bold text-neutral-700">
               Bank / UPI Reference

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Order } from '../types.ts';
 import { GATEWAY_NAMES, pay, type PaymentRequest } from '../lib/checkout.ts';
+import { canPayBalance, isAdvanceOrder } from '../utils/advance.ts';
 import { formatINR } from '../utils/format.ts';
 
 interface PaymentModalProps {
@@ -13,6 +14,8 @@ export function PaymentModal({ request, onPaid, onClose }: PaymentModalProps) {
   const { order, payment } = request;
   const isTest = payment.mode === 'test';
   const isCodAdvance = order.paymentMethod === 'cod';
+  const isBalance = canPayBalance(order);
+  const isAdvance = !isBalance && isAdvanceOrder(order);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -45,7 +48,7 @@ export function PaymentModal({ request, onPaid, onClose }: PaymentModalProps) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl space-y-4">
         <div className="border-b border-neutral-200 pb-3 text-sm font-extrabold text-[#101419]">
-          {isCodAdvance ? '10% COD Advance Payment' : 'Complete Your Payment'}
+          {isCodAdvance ? '10% COD Advance Payment' : isAdvance ? 'Advance Payment' : isBalance ? 'Balance Payment' : 'Complete Your Payment'}
         </div>
         {isTest && (
           <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
@@ -57,13 +60,15 @@ export function PaymentModal({ request, onPaid, onClose }: PaymentModalProps) {
             Order Reference: <strong className="font-mono">{order.orderNumber}</strong>
           </div>
           <div className="text-lg font-extrabold font-mono text-[#101419]">{formatINR(payment.amountInr)}</div>
-          {isCodAdvance && (
+          {(isCodAdvance || isAdvance) && (
             <div className="font-semibold text-[#101419]">
-              Balance on delivery: <span className="font-mono">{formatINR(order.codBalanceInr || 0)}</span>
+              {isCodAdvance ? 'Balance on delivery:' : 'Balance to pay before dispatch:'} <span className="font-mono">{formatINR(order.codBalanceInr || 0)}</span>
             </div>
           )}
         </div>
-        <p className="text-xs text-neutral-600">Your items are held for 30 minutes while you complete the payment.</p>
+        <p className="text-xs text-neutral-600">
+          {isBalance ? 'We dispatch your order after this payment.' : 'Your items are held for 30 minutes while you complete the payment.'}
+        </p>
         {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
         <div className="flex gap-3">
           <button

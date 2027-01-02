@@ -1,4 +1,5 @@
 import type { SiteSettings } from '../types.ts';
+import { advanceRule } from './advance.ts';
 import { DEFAULT_SUPPORT_EMAIL, DEFAULT_SUPPORT_PHONE } from './contact.ts';
 
 /*
@@ -20,10 +21,19 @@ const inr = (amount: number) => `₹${amount.toLocaleString('en-IN')}`;
 
 function codTerms(s: Details): string {
   const limit = Number(s.codMaxOrderInr ?? 75000);
-  if (s.codEnabled === false || limit <= 0) {
+  if (!s.codEnabled || limit <= 0) {
     return 'Cash on Delivery (COD) is not available. Products are dispatched after the full payment has been verified.';
   }
   return `Cash on Delivery (COD) is available on orders up to ${inr(limit)}, at PIN codes where our delivery partner offers it. You pay 10% of the order value online when you order and the remaining 90% on delivery.`;
+}
+
+function advanceTerms(s: Details): string {
+  const rule = advanceRule(s);
+  if (!rule) return 'Orders are paid in full at checkout, unless another way to pay is offered there.';
+  const orders = rule.aboveInr > 0 ? `orders above ${inr(rule.aboveInr)} (including GST)` : 'every order';
+  return `For ${orders} you may book with a ${rule.percent}% advance at checkout and pay the remaining ${100 - rule.percent}% before dispatch from My Orders. Products are dispatched only after full payment. You may also pay the full amount at once.${
+    rule.aboveInr > 0 ? ` Orders up to ${inr(rule.aboveInr)} are paid in full at checkout.` : ''
+  }`;
 }
 
 function deliveryCharges(s: Details): string {
@@ -45,6 +55,7 @@ export const PAGE_DETAILS: Record<string, { label: string; value: (s: Details) =
   legalAdvisor: { label: 'Legal advisor', value: (s) => s.legalAdvisorName ?? POLICY_CONTACT_DEFAULTS.legalAdvisorName },
   legalAdvisorAddress: { label: "Legal advisor's address", value: (s) => s.legalAdvisorAddress ?? POLICY_CONTACT_DEFAULTS.legalAdvisorAddress },
   codTerms: { label: 'Cash on Delivery rule', value: codTerms },
+  advanceTerms: { label: 'Advance booking rule', value: advanceTerms },
   deliveryCharges: { label: 'Delivery charge rule', value: deliveryCharges },
 };
 
